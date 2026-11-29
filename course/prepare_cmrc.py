@@ -1,0 +1,514 @@
+import argparse
+import hashlib
+import json
+import random
+import re
+import unicodedata
+from collections import Counter
+from pathlib import Path
+
+
+SOURCE_COMMIT = "c0eb1b6ba219847457e6af3180da722bbeb656af"
+SOURCE_URL = "https://github.com/ymcui/cmrc2018"
+GENERATOR = "prepare_cmrc.py"
+SCHEMA_VERSION = 1
+DEFAULT_SEED = 20261129
+
+
+def _json(value):
+    return json.dumps(value, ensure_ascii=False, sort_keys=True, indent=2) + "\n"
+
+
+def _jsonl(rows):
+    return "".join(
+        json.dumps(row, ensure_ascii=False, sort_keys=True) + "\n"
+        for row in rows
+    )
+
+
+def _sha256(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def _key(text):
+    return " ".join(unicodedata.normalize("NFKC", text).split())
+
+
+def _question_key(text):
+    return _key(text).casefold()
+
+
+def _text(value):
+    return value.strip() if isinstance(value, str) else ""
+
+
+def _source_id(document):
+    raw_id = document["context_id"]
+    slug = re.sub(r"[^A-Za-z0-9_-]", "_", raw_id).strip("_")[:64]
+    identity = "\0".join(
+        (document["split"], raw_id, document["body_key"])
+    )
+    return "{}_{}_{}".format(
+        document["split"], slug or "source", _sha256(identity.encode("utf-8"))[:16]
+    )
+
+
+def _read_raw(raw_dir):
+    files = {}
+    datasets = {}
+    for split in ("train", "dev", "trial"):
+        name = "cmrc2018_{}.json".format(split)
+        candidates = [raw_dir / name, raw_dir / "data" / name]
+        present = [path for path in candidates if path.is_file()]
+        if len(present) > 1:
+            raise ValueError("Ambiguous raw file: {}".format(name))
+        if not present:
+            if split == "trial":
+                continue
+            raise ValueError("Missing raw file: {}".format(name))
+        path = present[0]
+        data = path.read_bytes()
+        files[split] = {
+            "path": path.relative_to(raw_dir).as_posix(),
+            "sha256": _sha256(data),
+            "bytes": len(data),
+            "role": "provenance_only_not_independent_test" if split == "trial" else split,
+        }
+        if split != "trial":
+            records = json.loads(data.decode("utf-8"))
+            if not isinstance(records, list):
+                raise ValueError("{} must contain a JSON list".format(name))
+            datasets[split] = records
+            files[split]["contexts"] = len(records)
+    return datasets, files
+
+
+def _load_documents(records, split):
+    documents = []
+    counts = Counter(raw_contexts=len(records), raw_questions=0, valid_questions=0)
+    removed = Counter()
+    question_ids = set()
+    for index, record in enumerate(records):
+        if not isinstance(record, dict):
+            removed["invalid_context_record"] += 1
+            continue
+        qas = record.get("qas", [])
+        if not isinstance(qas, list):
+            removed["invalid_qas"] += 1
+            qas = []
+        counts["raw_questions"] += len(qas)
+        raw_id = _text(record.get("context_id"))
+        body = record.get("context_text")
+        if not raw_id or not _text(body):
+            reason = "empty_context_id" if not raw_id else "empty_context_text"
+            removed[reason] += 1
+            removed["questions_in_invalid_context"] += len(qas)
+            continue
+        questions = []
+        for qa in qas:
+            if not isinstance(qa, dict):
+                removed["invalid_qa_record"] += 1
+                continue
+            question = _text(qa.get("query_text"))
+            if not question:
+                removed["empty_question"] += 1
+                continue
+            raw_answers = qa.get("answers", [])
+            if not isinstance(raw_answers, list):
+                removed["invalid_answers"] += 1
+                continue
+            answers = [_text(answer) for answer in raw_answers]
+            removed["empty_or_invalid_answer_values"] += sum(
+                not answer for answer in answers
+            )
+            answers = [answer for answer in answers if answer]
+            if not answers:
+                removed["empty_answers"] += 1
+                continue
+            question_id = _text(qa.get("query_id"))
+            if not question_id:
+                removed["empty_question_id"] += 1
+                continue
+            if question_id in question_ids:
+                raise ValueError("Duplicate question_id in {}: {}".format(split, question_id))
+            question_ids.add(question_id)
+            questions.append({
+                "question_id": question_id,
+                "question": question,
+                "answers": answers,
+            })
+        title = _text(record.get("title"))
+        documents.append({
+            "split": split,
+            "raw_index": index,
+            "context_id": raw_id,
+            "title": title,
+            "context_text": body,
+            "title_key": _key(title),
+            "body_key": _key(body),
+            "questions": questions,
+        })
+        counts["valid_questions"] += len(questions)
+    counts["valid_contexts"] = len(documents)
+    return documents, counts, removed
+
+
+def _group_documents(documents):
+    parents = list(range(len(documents)))
+
+    def root(index):
+        while parents[index] != index:
+            parents[index] = parents[parents[index]]
+            index = parents[index]
+        return index
+
+    titles = {}
+    bodies = {}
+    for index, document in enumerate(documents):
+        for lookup, key in (
+            (titles, document["title_key"]),
+            (bodies, document["body_key"]),
+        ):
+            previous = lookup.setdefault(key, index)
+            parents[root(index)] = root(previous)
+    members = {}
+    for index, document in enumerate(documents):
+        members.setdefault(root(index), []).append(document)
+    for group in members.values():
+        signature = sorted({
+            (document["title_key"], _sha256(document["body_key"].encode("utf-8")))
+            for document in group
+        })
+        group_id = "group_" + _sha256(_json(signature).encode("utf-8"))[:16]
+        for document in group:
+            document["group_id"] = group_id
+
+
+def _canonicalize(documents):
+    canonical = {}
+    source_ids = set()
+    for document in documents:
+        body = document["body_key"]
+        if body not in canonical:
+            source_id = _source_id(document)
+            if source_id in source_ids:
+                raise ValueError("Canonical source ID collision")
+            source_ids.add(source_id)
+            canonical[body] = {
+                "source_id": source_id,
+                "title": document["title"],
+                "context_text": document["context_text"],
+                "group_id": document["group_id"],
+                "split": document["split"],
+            }
+        document["source_id"] = canonical[body]["source_id"]
+    return {source["source_id"]: source for source in canonical.values()}
+
+
+def _eval_row(document, question):
+    return dict(question, source_ids=[document["source_id"]], title=document["title"])
+
+
+def _build_outputs(datasets, parameters, raw_files, fingerprint):
+    dev, dev_counts, dev_removed = _load_documents(datasets["dev"], "dev")
+    train, train_counts, train_removed = _load_documents(datasets["train"], "train")
+    documents = dev + train
+    _group_documents(documents)
+    # Dev owns duplicate bodies; title/body connected components prevent alias leakage.
+    sources = _canonicalize(documents)
+    dev_titles = {document["title_key"] for document in dev}
+    dev_bodies = {document["body_key"] for document in dev}
+    dev_groups = {document["group_id"] for document in dev}
+    test_rows = [
+        _eval_row(document, question)
+        for document in dev for question in document["questions"]
+    ]
+    dev_questions = {_question_key(row["question"]) for row in test_rows}
+    candidates = []
+    seen_questions = set()
+    for document in train:
+        reason = None
+        if document["title_key"] in dev_titles:
+            reason = "dev_title_overlap"
+        elif document["body_key"] in dev_bodies:
+            reason = "dev_body_overlap"
+        elif document["group_id"] in dev_groups:
+            reason = "dev_connected_document_group"
+        if reason:
+            train_removed[reason] += len(document["questions"])
+            train_counts[reason + "_contexts"] += 1
+            continue
+        for question in document["questions"]:
+            key = _question_key(question["question"])
+            if key in dev_questions:
+                train_removed["dev_question_overlap"] += 1
+            elif key in seen_questions:
+                train_removed["duplicate_train_question"] += 1
+            else:
+                seen_questions.add(key)
+                candidates.append((document, question))
+    groups = sorted({document["group_id"] for document, _ in candidates})
+    shuffled_groups = list(groups)
+    random.Random(parameters["seed"]).shuffle(shuffled_groups)
+    validation_count = (
+        min(len(groups) - 1, max(1, int(len(groups) * 0.1 + 0.5)))
+        if len(groups) >= 2 else 0
+    )
+    validation_groups = set(shuffled_groups[:validation_count])
+    train_rows = []
+    validation_rows = []
+    train_sources = set()
+    final_train_groups = set()
+    for document, question in candidates:
+        if document["group_id"] in validation_groups:
+            validation_rows.append(_eval_row(document, question))
+        else:
+            source = sources[document["source_id"]]
+            train_rows.append({
+                "instruction": "请根据提供的原文回答问题，仅输出原文支持的答案。",
+                "input": "原文：\n{}\n\n问题：\n{}".format(
+                    source["context_text"], question["question"]
+                ),
+                "output": question["answers"][0],
+                "source_id": document["source_id"],
+                "question_id": question["question_id"],
+            })
+            train_sources.add(document["source_id"])
+            final_train_groups.add(document["group_id"])
+    smoke_rows = random.Random(parameters["seed"]).sample(
+        test_rows, min(parameters["smoke_questions"], len(test_rows))
+    )
+    smoke_rows.sort(key=lambda row: row["question_id"])
+    evidence_sources = {
+        source_id for row in smoke_rows for source_id in row["source_ids"]
+    }
+    distractor_candidates = sorted(train_sources - evidence_sources)
+    distractor_sources = set(random.Random(parameters["seed"]).sample(
+        distractor_candidates, min(parameters["distractors"], len(distractor_candidates))
+    ))
+    smoke_sources = evidence_sources | distractor_sources
+    files = {
+        "eval/test.jsonl": _jsonl(test_rows),
+        "eval/validation.jsonl": _jsonl(validation_rows),
+        "eval/train_sft.jsonl": _jsonl(train_rows),
+        "eval/smoke_test.jsonl": _jsonl(smoke_rows),
+    }
+    file_mapping = {}
+    for source_id, source in sorted(sources.items()):
+        full_path = "knowledge/full/{}.txt".format(source_id)
+        content = "标题：{}\n来源ID：{}\n\n{}\n".format(
+            source["title"], source_id, source["context_text"]
+        )
+        files[full_path] = content
+        mapping = {
+            "full": full_path,
+            "title": source["title"],
+            "canonical_split": source["split"],
+            "document_group": source["group_id"],
+        }
+        if source_id in smoke_sources:
+            smoke_path = "knowledge/smoke/{}.txt".format(source_id)
+            files[smoke_path] = content
+            mapping["smoke"] = smoke_path
+            mapping["smoke_role"] = (
+                "evidence" if source_id in evidence_sources else "train_distractor"
+            )
+        file_mapping[source_id] = mapping
+    aliases = [{
+        "split": document["split"],
+        "raw_index": document["raw_index"],
+        "context_id": document["context_id"],
+        "title": document["title"],
+        "canonical_source_id": document["source_id"],
+        "knowledge_file": file_mapping[document["source_id"]]["full"],
+        "document_group": document["group_id"],
+    } for document in documents]
+    duplicate_bodies = Counter()
+    seen_bodies = {}
+    for document in documents:
+        body = document["body_key"]
+        if body in seen_bodies:
+            duplicate_bodies["duplicate_contexts"] += 1
+            if document["split"] != seen_bodies[body]:
+                duplicate_bodies["cross_split_duplicate_contexts"] += 1
+        else:
+            seen_bodies[body] = document["split"]
+    manifest = {
+        "generator": GENERATOR,
+        "schema_version": SCHEMA_VERSION,
+        "source_commit": parameters["source_commit"],
+        "source": {
+            "url": SOURCE_URL,
+            "commit": parameters["source_commit"],
+            "license": "CC-BY-SA-4.0",
+            "license_url": "https://creativecommons.org/licenses/by-sa/4.0/",
+        },
+        "adaptation": {
+            "description": "CMRC2018 adapted to context-only RAG knowledge and optional Alpaca SFT; no QA or gold-answer FAQ is added to knowledge.",
+            "test_definition": "All valid public dev QAs frozen as this project's test, NOT the official hidden leaderboard test.",
+            "trial_policy": "Raw provenance only; never an additional independent test or training source.",
+            "group_policy": "Normalized article titles joined by duplicate normalized bodies; dev-connected groups excluded from training. Unique normalized train questions are grouped before validation selection.",
+            "canonical_policy": "Dev-first context-body deduplication; original context text retained and all aliases mapped to emitted canonical files.",
+            "normalization": "NFKC plus collapsed whitespace; question comparison also uses casefold.",
+            "license_notice": "Derived knowledge and datasets retain source attribution and CC-BY-SA-4.0 ShareAlike obligations.",
+        },
+        "parameters": parameters,
+        "run_fingerprint": fingerprint,
+        "raw_files": raw_files,
+        "counts": {
+            "raw_and_valid": {"train": dict(train_counts), "dev": dict(dev_counts)},
+            "train_sft_questions": len(train_rows),
+            "validation_questions": len(validation_rows),
+            "test_questions": len(test_rows),
+            "smoke_questions": len(smoke_rows),
+            "knowledge_full_documents": len(sources),
+            "knowledge_smoke_documents": len(smoke_sources),
+            "smoke_evidence_documents": len(evidence_sources),
+            "smoke_distractor_documents": len(distractor_sources),
+            "body_deduplication": dict(duplicate_bodies),
+        },
+        "removed": {"train": dict(train_removed), "dev": dict(dev_removed)},
+        "split_groups": {
+            "train": sorted(final_train_groups),
+            "validation": sorted(validation_groups),
+            "test": sorted(dev_groups),
+            "validation_target_fraction": 0.1,
+            "validation_actual_group_fraction": validation_count / len(groups) if groups else 0,
+        },
+        "warnings": ["Too few eligible document groups for nonempty validation."] if len(groups) < 2 else [],
+        "file_mapping": file_mapping,
+        "raw_source_mapping": aliases,
+        "smoke_selection": {
+            "evidence_source_ids": sorted(evidence_sources),
+            "distractor_source_ids": sorted(distractor_sources),
+        },
+        "generated_files": {
+            path: {"sha256": _sha256(content.encode("utf-8")), "bytes": len(content.encode("utf-8"))}
+            for path, content in sorted(files.items())
+        },
+    }
+    files["manifest.json"] = _json(manifest)
+    return files, manifest
+
+
+def _check_directory(output_dir, relative):
+    path = output_dir
+    for part in Path(relative).parts:
+        path = path / part
+        if path.is_symlink() or (path.exists() and not path.is_dir()):
+            raise ValueError("Unsafe output directory: {}".format(path))
+    try:
+        path.resolve().relative_to(output_dir)
+    except ValueError:
+        raise ValueError("Output directory escapes its root: {}".format(path))
+
+
+def _check_path(output_dir, relative):
+    _check_directory(output_dir, Path(relative).parent)
+    target = output_dir / relative
+    try:
+        target.resolve().relative_to(output_dir)
+    except ValueError:
+        raise ValueError("Output path escapes its directory: {}".format(target))
+    if target.is_symlink() or (target.exists() and not target.is_file()):
+        raise ValueError("Unsafe output file: {}".format(target))
+
+
+def prepare(raw_dir, output_dir, source_commit, seed=DEFAULT_SEED,
+            smoke_questions=50, distractors=100):
+    raw_dir = Path(raw_dir).resolve()
+    output_path = Path(output_dir)
+    if output_path.is_symlink():
+        raise ValueError("Output directory must not be a symlink")
+    output_dir = output_path.resolve()
+    if not raw_dir.is_dir():
+        raise ValueError("Raw directory does not exist")
+    if output_dir.exists() and not output_dir.is_dir():
+        raise ValueError("Output path is not a directory")
+    if raw_dir == output_dir or raw_dir in output_dir.parents or output_dir in raw_dir.parents:
+        raise ValueError("Raw and output directories must not overlap")
+    source_commit = source_commit.lower()
+    if source_commit != SOURCE_COMMIT:
+        raise ValueError("This frozen adapter requires source commit {}".format(SOURCE_COMMIT))
+    for name, value in (("seed", seed), ("smoke_questions", smoke_questions), ("distractors", distractors)):
+        if not isinstance(value, int) or isinstance(value, bool):
+            raise ValueError("{} must be an integer".format(name))
+        if name != "seed" and value < 0:
+            raise ValueError("{} must be nonnegative".format(name))
+    for name, value, maximum in (("smoke_questions", smoke_questions, 50), ("distractors", distractors, 100)):
+        if value > maximum:
+            raise ValueError("{} must not exceed {}".format(name, maximum))
+    datasets, raw_files = _read_raw(raw_dir)
+    parameters = {
+        "source_commit": source_commit,
+        "seed": seed,
+        "smoke_questions": smoke_questions,
+        "distractors": distractors,
+    }
+    fingerprint = _sha256(_json({
+        "schema_version": SCHEMA_VERSION,
+        "generator": GENERATOR,
+        "parameters": parameters,
+        "raw_files": raw_files,
+    }).encode("utf-8"))
+    _check_path(output_dir, "manifest.json")
+    manifest_path = output_dir / "manifest.json"
+    previous = None
+    if manifest_path.exists():
+        previous = json.loads(manifest_path.read_text(encoding="utf-8"))
+        if (not isinstance(previous, dict)
+                or previous.get("generator") != GENERATOR
+                or previous.get("schema_version") != SCHEMA_VERSION
+                or previous.get("run_fingerprint") != fingerprint):
+            raise ValueError("Input or sampling parameters differ; use a new output directory")
+    files, manifest = _build_outputs(datasets, parameters, raw_files, fingerprint)
+    if previous is not None and previous.get("generated_files") != manifest["generated_files"]:
+        raise ValueError("Generated file ownership or algorithm changed; use a new output directory")
+    directories = ("knowledge/full", "knowledge/smoke", "eval")
+    for relative in directories:
+        _check_directory(output_dir, relative)
+    for relative in files:
+        _check_path(output_dir, relative)
+        target = output_dir / relative
+        if target.exists() and relative != "manifest.json":
+            if previous is None or relative not in previous["generated_files"]:
+                raise ValueError("Refusing to overwrite an unowned file: {}".format(target))
+            expected = previous["generated_files"][relative]["sha256"]
+            if _sha256(target.read_bytes()) != expected:
+                raise ValueError("Generated file was externally modified; use a new output directory: {}".format(target))
+    output_dir.mkdir(parents=True, exist_ok=True)
+    for relative in directories:
+        (output_dir / relative).mkdir(parents=True, exist_ok=True)
+    for relative, content in files.items():
+        target = output_dir / relative
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(content.encode("utf-8"))
+    return manifest
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(
+        description="Prepare frozen public-dev CMRC2018 RAG/SFT assets, not official hidden-test submissions."
+    )
+    parser.add_argument("--raw-dir", required=True, type=Path)
+    parser.add_argument("--output-dir", required=True, type=Path)
+    parser.add_argument("--source-commit", required=True)
+    parser.add_argument("--seed", type=int, default=DEFAULT_SEED)
+    parser.add_argument("--smoke-questions", type=int, default=50)
+    parser.add_argument("--distractors", type=int, default=100)
+    args = parser.parse_args(argv)
+    try:
+        manifest = prepare(**vars(args))
+    except (ValueError, OSError, UnicodeError) as error:
+        parser.error(str(error))
+    print(json.dumps({
+        "train_sft_questions": manifest["counts"]["train_sft_questions"],
+        "validation_questions": manifest["counts"]["validation_questions"],
+        "project_public_dev_test_questions": manifest["counts"]["test_questions"],
+        "smoke_questions": manifest["counts"]["smoke_questions"],
+    }, sort_keys=True))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
