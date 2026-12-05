@@ -79,14 +79,16 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--assets-dir", type=Path)
     parser.add_argument("--run-name", default="smoke50-ablation-v1")
+    parser.add_argument("--knowledge", choices=("smoke", "full"), default="smoke")
+    parser.add_argument("--test-set", choices=("smoke", "full"), default="smoke")
     parser.add_argument("--configs", nargs="*", choices=list(CONFIGS), default=list(CONFIGS))
     args = parser.parse_args()
     assets = (args.assets_dir or Path(__file__).resolve().parents[2] / "RAGAssets").resolve()
     data = assets / "data" / "cmrc2018"
-    gold_path = data / "eval" / "smoke_test.jsonl"
+    gold_path = data / "eval" / ("smoke_test.jsonl" if args.test_set == "smoke" else "test.jsonl")
     questions = [json.loads(line) for line in gold_path.read_text(encoding="utf-8").splitlines() if line.strip()]
     out_dir = assets / "experiments" / args.run_name
-    knowledge = data / "knowledge" / "smoke"
+    knowledge = data / "knowledge" / args.knowledge
     embedder = assets / "runtime" / "storage" / "models" / "MintplexLabs" / "multilingual-e5-small"
     reranker = assets / "models" / "reranker" / "bge-reranker-base"
 

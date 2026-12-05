@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="380" viewBox="0 0 760 380" font-family="Microsoft YaHei, SimHei, sans-serif">
+<title>测试集答案字符数分布（3219 题）</title>
+<rect width="100%" height="100%" fill="#ffffff"/>
+<text x="380.0" y="30" font-size="16" text-anchor="middle" font-weight="bold" fill="#333333">测试集答案字符数分布（3219 题）</text>
+<line x1="70" y1="290" x2="730" y2="290" stroke="#888888"/>
+<rect x="71.0" y="287.8" width="71.3" height="2.2" fill="#2f6f9f"/>
+<text x="106.66666666666666" y="281.7793103448276" font-size="10" text-anchor="middle" font-weight="normal" fill="#333333">7</text>
+<text x="106.66666666666666" y="308" font-size="10" text-anchor="middle" font-weight="normal" fill="#333333">0</text>
+<rect x="144.3" y="96.5" width="71.3" height="193.5" fill="#2f6f9f"/>
+<text x="179.99999999999997" y="90.48275862068965" font-size="10" text-anchor="middle" font-weight="normal" fill="#333333">610</text>
+<text x="179.99999999999997" y="308" font-size="10" text-anchor="middle" font-weight="normal" fill="#333333">2</text>
+<rect x="217.7" y="60.0" width="71.3" height="230.0" fill="#2f6f9f"/>
+<text x="253.33333333333331" y="54.0" font-size="10" text-anchor="middle" font-weight="normal" fill="#333333">725</text>
+<text x="253.33333333333331" y="308" font-size="10" text-anchor="middle" font-weight="normal" fill="#333333">4</text>
+<rect x="291.0" y="69.2" width="71.3" height="220.8" fill="#2f6f9f"/>
+<text x="326.6666666666667" y="63.19999999999999" font-size="10" text-anchor="middle" font-weight="normal" fill="#333333">696</text>
+<text x="326.6666666666667" y="308" font-size="10" text-anchor="middle" font-weight="normal" fill="#333333">6</text>
+<rect x="364.3" y="144.7" width="71.3" height="145.3" fill="#2f6f9f"/>
+<text x="400.0" y="138.70344827586206" font-size="10" text-anchor="middle" font-weight="normal" fill="#333333">458</text>
+<text x="400.0" y="308" font-size="10" text-anchor="middle" font-weight="normal" fill="#333333">10</text>
+<rect x="437.7" y="208.8" width="71.3" height="81.2" fill="#2f6f9f"/>
+<text x="473.3333333333333" y="202.78620689655173" font-size="10" text-anchor="middle" font-weight="normal" fill="#333333">256</text>
+<text x="473.3333333333333" y="308" font-size="10" text-anchor="middle" font-weight="normal" fill="#333333">15</text>
+<rect x="511.0" y="206.6" width="71.3" height="83.4" fill="#2f6f9f"/>
+<text x="546.6666666666666" y="200.56551724137933" font-size="10" text-anchor="middle" font-weight="normal" fill="#333333">263</text>
+<text x="546.6666666666666" y="308" font-size="10" text-anchor="middle" font-weight="normal" fill="#333333">20</text>
+<rect x="584.3" y="231.3" width="71.3" height="58.7" fill="#2f6f9f"/>
+<text x="619.9999999999999" y="225.31034482758622" font-size="10" text-anchor="middle" font-weight="normal" fill="#333333">185</text>
+<text x="619.9999999999999" y="308" font-size="10" text-anchor="middle" font-weight="normal" fill="#333333">30</text>
+<rect x="657.7" y="284.0" width="71.3" height="6.0" fill="#2f6f9f"/>
+<text x="693.3333333333333" y="277.97241379310344" font-size="10" text-anchor="middle" font-weight="normal" fill="#333333">19</text>
+<text x="693.3333333333333" y="308" font-size="10" text-anchor="middle" font-weight="normal" fill="#333333">60</text>
+<text x="380.0" y="330" font-size="12" text-anchor="middle" font-weight="normal" fill="#333333">答案字符数</text>
+<text x="380.0" y="362" font-size="11" text-anchor="middle" font-weight="normal" fill="#666666">短答案抽取式；6.0% 的答案为数字或日期</text>
+</svg>

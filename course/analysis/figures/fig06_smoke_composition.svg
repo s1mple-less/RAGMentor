@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="380" viewBox="0 0 760 380" font-family="Microsoft YaHei, SimHei, sans-serif">
+<title>冒烟知识库构成（148 篇）与证据覆盖</title>
+<rect width="100%" height="100%" fill="#ffffff"/>
+<text x="380.0" y="30" font-size="16" text-anchor="middle" font-weight="bold" fill="#333333">冒烟知识库构成（148 篇）与证据覆盖</text>
+<line x1="70" y1="290" x2="730" y2="290" stroke="#888888"/>
+<rect x="135.0" y="179.6" width="90.0" height="110.4" fill="#2f6f9f"/>
+<text x="180.0" y="171.6" font-size="12" text-anchor="middle" font-weight="normal" fill="#333333">48</text>
+<text x="180.0" y="310" font-size="11" text-anchor="middle" font-weight="normal" fill="#333333">证据文档</text>
+<rect x="355.0" y="60.0" width="90.0" height="230.0" fill="#c1666b"/>
+<text x="400.0" y="52.0" font-size="12" text-anchor="middle" font-weight="normal" fill="#333333">100</text>
+<text x="400.0" y="310" font-size="11" text-anchor="middle" font-weight="normal" fill="#333333">干扰文档</text>
+<rect x="575.0" y="179.6" width="90.0" height="110.4" fill="#5b8c5a"/>
+<text x="620.0" y="171.6" font-size="12" text-anchor="middle" font-weight="normal" fill="#333333">48</text>
+<text x="620.0" y="310" font-size="11" text-anchor="middle" font-weight="normal" fill="#333333">冒烟题证据文档</text>
+<text x="380.0" y="360" font-size="11" text-anchor="middle" font-weight="normal" fill="#666666">148 篇 = 证据文档 + 训练集抽样的干扰文档</text>
+</svg>

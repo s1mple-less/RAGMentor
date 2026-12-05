@@ -12,3 +12,5 @@ yarn.lock
 .idea
 /course/.cache/
 /course/*.log
+/course/report/report.html
+/course/report/report.pdf

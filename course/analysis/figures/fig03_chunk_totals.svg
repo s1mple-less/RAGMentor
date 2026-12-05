@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="380" viewBox="0 0 760 380" font-family="Microsoft YaHei, SimHei, sans-serif">
+<title>不同切块配置的全库 chunk 总数</title>
+<rect width="100%" height="100%" fill="#ffffff"/>
+<text x="380.0" y="30" font-size="16" text-anchor="middle" font-weight="bold" fill="#333333">不同切块配置的全库 chunk 总数</text>
+<line x1="70" y1="290" x2="730" y2="290" stroke="#888888"/>
+<rect x="135.0" y="171.1" width="90.0" height="118.9" fill="#2f6f9f"/>
+<text x="180.0" y="163.12176073837418" font-size="12" text-anchor="middle" font-weight="normal" fill="#333333">5824</text>
+<text x="180.0" y="310" font-size="11" text-anchor="middle" font-weight="normal" fill="#333333">400/80</text>
+<rect x="355.0" y="60.0" width="90.0" height="230.0" fill="#c1666b"/>
+<text x="400.0" y="52.0" font-size="12" text-anchor="middle" font-weight="normal" fill="#333333">11268</text>
+<text x="400.0" y="310" font-size="11" text-anchor="middle" font-weight="normal" fill="#333333">200/40</text>
+<rect x="575.0" y="216.5" width="90.0" height="73.5" fill="#5b8c5a"/>
+<text x="620.0" y="208.53798367057152" font-size="12" text-anchor="middle" font-weight="normal" fill="#333333">3599</text>
+<text x="620.0" y="310" font-size="11" text-anchor="middle" font-weight="normal" fill="#333333">800/160</text>
+<text x="380.0" y="360" font-size="11" text-anchor="middle" font-weight="normal" fill="#666666">chunk_size/overlap；实验默认 400/80</text>
+</svg>
