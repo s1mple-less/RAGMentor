@@ -1,0 +1,210 @@
+{
+  "generated_by": "scale_compare.py",
+  "gold": "smoke_test.jsonl",
+  "questions": 50,
+  "baseline": {
+    "run": "smoke50-ablation-v1",
+    "knowledge": "smoke",
+    "documents": 148,
+    "chunks_400_80": 279
+  },
+  "scaled": {
+    "run": "smoke50-fullkb-v1",
+    "knowledge": "full",
+    "documents": 3251,
+    "chunks_400_80": 5824
+  },
+  "rows": [
+    {
+      "config": "bm25_top4",
+      "signature": "ef6df5e1e87f680f",
+      "baseline": {
+        "predictions": 50,
+        "complete": true,
+        "exact_match_percent": 28.0,
+        "character_f1_percent": 64.16710199323661,
+        "hit_at_k_percent": {
+          "1": 100.0,
+          "2": 100.0,
+          "4": 100.0
+        },
+        "mean_latency_seconds": 0.4,
+        "mean_retrieved_chunks": 4.0
+      },
+      "scaled": {
+        "predictions": 50,
+        "complete": true,
+        "exact_match_percent": 26.0,
+        "character_f1_percent": 63.2274828455371,
+        "hit_at_k_percent": {
+          "1": 94.0,
+          "2": 98.0,
+          "4": 100.0
+        },
+        "mean_latency_seconds": 0.593,
+        "mean_retrieved_chunks": 4.0
+      },
+      "hit_at_4_delta": 0.0,
+      "exact_match_delta": -2.0,
+      "f1_delta": -0.94,
+      "lost_questions": []
+    },
+    {
+      "config": "hybrid_top1",
+      "signature": "0375f3e88116deea",
+      "baseline": {
+        "predictions": 50,
+        "complete": true,
+        "exact_match_percent": 42.0,
+        "character_f1_percent": 73.40212589129654,
+        "hit_at_k_percent": {
+          "1": 100.0,
+          "2": 100.0,
+          "4": 100.0
+        },
+        "mean_latency_seconds": 0.189,
+        "mean_retrieved_chunks": 1.0
+      },
+      "scaled": {
+        "predictions": 50,
+        "complete": true,
+        "exact_match_percent": 42.0,
+        "character_f1_percent": 73.48501259523589,
+        "hit_at_k_percent": {
+          "1": 98.0,
+          "2": 98.0,
+          "4": 98.0
+        },
+        "mean_latency_seconds": 0.289,
+        "mean_retrieved_chunks": 1.0
+      },
+      "hit_at_4_delta": -2.0,
+      "exact_match_delta": 0.0,
+      "f1_delta": 0.08,
+      "lost_questions": [
+        {
+          "question_id": "DEV_490_QUERY_3",
+          "question": "在1986年，他还参加了谁的专辑的音乐录制？",
+          "gold_source_ids": [
+            "dev_DEV_490_971ee0f3c0b7f524"
+          ],
+          "scaled_retrieved_source_ids": [
+            "train_TRAIN_2609_943b1848acadd11f"
+          ]
+        }
+      ]
+    },
+    {
+      "config": "hybrid_top4",
+      "signature": "5cf7e430f4e2f22e",
+      "baseline": {
+        "predictions": 50,
+        "complete": true,
+        "exact_match_percent": 26.0,
+        "character_f1_percent": 62.1773472381807,
+        "hit_at_k_percent": {
+          "1": 100.0,
+          "2": 100.0,
+          "4": 100.0
+        },
+        "mean_latency_seconds": 0.361,
+        "mean_retrieved_chunks": 4.0
+      },
+      "scaled": {
+        "predictions": 50,
+        "complete": true,
+        "exact_match_percent": 26.0,
+        "character_f1_percent": 60.01066625629485,
+        "hit_at_k_percent": {
+          "1": 98.0,
+          "2": 100.0,
+          "4": 100.0
+        },
+        "mean_latency_seconds": 0.542,
+        "mean_retrieved_chunks": 4.0
+      },
+      "hit_at_4_delta": 0.0,
+      "exact_match_delta": 0.0,
+      "f1_delta": -2.17,
+      "lost_questions": []
+    },
+    {
+      "config": "vector_top4",
+      "signature": "960a0e8dfdb7211e",
+      "baseline": {
+        "predictions": 50,
+        "complete": true,
+        "exact_match_percent": 26.0,
+        "character_f1_percent": 60.73046843849842,
+        "hit_at_k_percent": {
+          "1": 100.0,
+          "2": 100.0,
+          "4": 100.0
+        },
+        "mean_latency_seconds": 0.452,
+        "mean_retrieved_chunks": 4.0
+      },
+      "scaled": {
+        "predictions": 50,
+        "complete": true,
+        "exact_match_percent": 28.0,
+        "character_f1_percent": 60.64922660051097,
+        "hit_at_k_percent": {
+          "1": 96.0,
+          "2": 98.0,
+          "4": 98.0
+        },
+        "mean_latency_seconds": 0.676,
+        "mean_retrieved_chunks": 4.0
+      },
+      "hit_at_4_delta": -2.0,
+      "exact_match_delta": 2.0,
+      "f1_delta": -0.08,
+      "lost_questions": [
+        {
+          "question_id": "DEV_490_QUERY_3",
+          "question": "在1986年，他还参加了谁的专辑的音乐录制？",
+          "gold_source_ids": [
+            "dev_DEV_490_971ee0f3c0b7f524"
+          ],
+          "scaled_retrieved_source_ids": [
+            "train_TRAIN_2609_943b1848acadd11f",
+            "train_TRAIN_24_8dac38777cdfeb76",
+            "train_TRAIN_2569_6de748fedc0ca287",
+            "train_TRAIN_2147_ff4820df6e5d32e6"
+          ]
+        }
+      ]
+    }
+  ],
+  "skipped": [
+    {
+      "config": "full_pipeline",
+      "reason": "missing in scaled run"
+    },
+    {
+      "config": "hybrid_chunk200",
+      "reason": "missing in scaled run"
+    },
+    {
+      "config": "hybrid_chunk800",
+      "reason": "missing in scaled run"
+    },
+    {
+      "config": "hybrid_diversify",
+      "reason": "missing in scaled run"
+    },
+    {
+      "config": "hybrid_rerank",
+      "reason": "missing in scaled run"
+    },
+    {
+      "config": "hybrid_top8",
+      "reason": "missing in scaled run"
+    },
+    {
+      "config": "no_rag",
+      "reason": "missing in scaled run"
+    }
+  ]
+}

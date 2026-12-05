@@ -53,10 +53,10 @@ def parse_knowledge_document(text):
             title = line[len("标题："):].strip()
         elif line.startswith("来源ID："):
             source_id = line[len("来源ID："):].strip()
-        elif title and source_id:
+        elif title is not None and source_id:
             body_start = index + 1
             break
-    if not title or not source_id:
+    if title is None or not source_id:
         raise ValueError("Knowledge document missing title/source header")
     body = "\n".join(lines[body_start:]).strip()
     return {"title": title, "source_id": source_id, "body": body}

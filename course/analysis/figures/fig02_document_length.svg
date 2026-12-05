@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="380" viewBox="0 0 760 380" font-family="Microsoft YaHei, SimHei, sans-serif">
+<title>全库文档正文字符数分布（3251 篇）</title>
+<rect width="100%" height="100%" fill="#ffffff"/>
+<text x="380.0" y="30" font-size="16" text-anchor="middle" font-weight="bold" fill="#333333">全库文档正文字符数分布（3251 篇）</text>
+<line x1="70" y1="290" x2="730" y2="290" stroke="#888888"/>
+<rect x="71.0" y="289.8" width="71.3" height="0.2" fill="#2f6f9f"/>
+<text x="106.66666666666666" y="283.8140662894099" font-size="10" text-anchor="middle" font-weight="normal" fill="#333333">1</text>
+<text x="106.66666666666666" y="308" font-size="10" text-anchor="middle" font-weight="normal" fill="#333333">0</text>
+<rect x="144.3" y="60.0" width="71.3" height="230.0" fill="#2f6f9f"/>
+<text x="179.99999999999997" y="54.0" font-size="10" text-anchor="middle" font-weight="normal" fill="#333333">1237</text>
+<text x="179.99999999999997" y="308" font-size="10" text-anchor="middle" font-weight="normal" fill="#333333">200</text>
+<rect x="217.7" y="87.9" width="71.3" height="202.1" fill="#2f6f9f"/>
+<text x="253.33333333333331" y="81.89005658852062" font-size="10" text-anchor="middle" font-weight="normal" fill="#333333">1087</text>
+<text x="253.33333333333331" y="308" font-size="10" text-anchor="middle" font-weight="normal" fill="#333333">400</text>
+<rect x="291.0" y="182.9" width="71.3" height="107.1" fill="#2f6f9f"/>
+<text x="326.6666666666667" y="176.90218270008086" font-size="10" text-anchor="middle" font-weight="normal" fill="#333333">576</text>
+<text x="326.6666666666667" y="308" font-size="10" text-anchor="middle" font-weight="normal" fill="#333333">600</text>
+<rect x="364.3" y="224.9" width="71.3" height="65.1" fill="#2f6f9f"/>
+<text x="400.0" y="218.92320129345188" font-size="10" text-anchor="middle" font-weight="normal" fill="#333333">350</text>
+<text x="400.0" y="308" font-size="10" text-anchor="middle" font-weight="normal" fill="#333333">800</text>
+<rect x="437.7" y="290.0" width="71.3" height="0.0" fill="#2f6f9f"/>
+<text x="473.3333333333333" y="308" font-size="10" text-anchor="middle" font-weight="normal" fill="#333333">1000</text>
+<rect x="511.0" y="290.0" width="71.3" height="0.0" fill="#2f6f9f"/>
+<text x="546.6666666666666" y="308" font-size="10" text-anchor="middle" font-weight="normal" fill="#333333">1200</text>
+<rect x="584.3" y="290.0" width="71.3" height="0.0" fill="#2f6f9f"/>
+<text x="619.9999999999999" y="308" font-size="10" text-anchor="middle" font-weight="normal" fill="#333333">1600</text>
+<rect x="657.7" y="290.0" width="71.3" height="0.0" fill="#2f6f9f"/>
+<text x="693.3333333333333" y="308" font-size="10" text-anchor="middle" font-weight="normal" fill="#333333">2000</text>
+<text x="380.0" y="330" font-size="12" text-anchor="middle" font-weight="normal" fill="#333333">正文字符数</text>
+<text x="380.0" y="362" font-size="11" text-anchor="middle" font-weight="normal" fill="#666666">中位数 455 字符，P90 810 字符</text>
+</svg>

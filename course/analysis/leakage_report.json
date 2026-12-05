@@ -1,0 +1,76 @@
+{
+  "generated_by": "leakage_check.py",
+  "normalization": "NFKC plus collapsed whitespace; question comparison also uses casefold.",
+  "corpus_documents": 3251,
+  "splits": {
+    "train_sft": {
+      "rows": 9086,
+      "source_documents": 2163,
+      "document_groups": 2163,
+      "unique_questions": 9086
+    },
+    "validation": {
+      "rows": 1023,
+      "source_documents": 240,
+      "document_groups": 240,
+      "unique_questions": 1023
+    },
+    "test": {
+      "rows": 3219,
+      "source_documents": 848,
+      "document_groups": 847,
+      "unique_questions": 3218
+    }
+  },
+  "exact_overlap": [
+    {
+      "pair": "train_sft vs test",
+      "shared_source_ids": 0,
+      "shared_titles": 0,
+      "shared_bodies": 0,
+      "shared_document_groups": 0,
+      "shared_questions": 0
+    },
+    {
+      "pair": "validation vs test",
+      "shared_source_ids": 0,
+      "shared_titles": 0,
+      "shared_bodies": 0,
+      "shared_document_groups": 0,
+      "shared_questions": 0
+    },
+    {
+      "pair": "train_sft vs validation",
+      "shared_source_ids": 0,
+      "shared_titles": 0,
+      "shared_bodies": 0,
+      "shared_document_groups": 0,
+      "shared_questions": 0
+    }
+  ],
+  "near_duplicate_questions": {
+    "method": "character-bigram Jaccard over normalized questions",
+    "threshold": 0.8,
+    "train_sft_vs_test": 2,
+    "validation_vs_test": 0,
+    "examples": [
+      {
+        "train_question": "多线天竺鲷的俗名是什么?",
+        "test_question": "单线天竺鲷的俗名是什么?",
+        "jaccard": 0.8333
+      },
+      {
+        "train_question": "中线天竺鲷的俗名是什么?",
+        "test_question": "单线天竺鲷的俗名是什么?",
+        "jaccard": 0.8333
+      }
+    ]
+  },
+  "extractive_sanity": {
+    "questions": 3219,
+    "question_verbatim_in_evidence_body": 0,
+    "gold_answer_verbatim_in_evidence_body": 3219,
+    "gold_answer_not_found_examples": []
+  },
+  "leak_free": true
+}
