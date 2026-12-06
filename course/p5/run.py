@@ -1,0 +1,187 @@
+"""Run the P5 smoke-library audit using the project's local inference service."""
+
+import argparse
+from collections import Counter
+import hashlib
+import importlib.util
+import json
+from pathlib import Path
+import random
+import sys
+
+COURSE = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(COURSE))
+
+from evaluate import character_f1, load_records, normalize
+import rag.pipeline as pipeline_module
+from rag.pipeline import (
+    GENERATION_PROMPT, NO_CONTEXT_ANSWER, PipelineConfig, RagPipeline, _generate,
+)
+
+# These three cases were reviewed after the scoring and refusal run.
+CASE_IDS = ("DEV_1618_QUERY_3", "DEV_1117_QUERY_3", "DEV_1036_QUERY_0")
+
+
+def save(path, data):
+    path.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+
+def load_official(checkout):
+    path = checkout / "baseline" / "cmrc2018_evaluate.py"
+    expected = "c14090c77e22531e58b8170952b74d6ebe6e11f4a605e7feba6e56a7caa2735c"
+    content = path.read_bytes().replace(b"\r\n", b"\n")
+    if hashlib.sha256(content).hexdigest() != expected:
+        raise ValueError("Expected the official CMRC2018 scorer from c0eb1b6")
+    spec = importlib.util.spec_from_file_location("cmrc2018_evaluate", path)
+    scorer = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(scorer)
+    scorer.mixed_segmentation("CMRC 2018", rm_punc=True)
+    return scorer
+
+
+def score(refs, answer, official):
+    return {
+        "project_em": int(any(normalize(answer) == normalize(ref) for ref in refs)),
+        "project_f1": max(character_f1(answer, ref) for ref in refs),
+        "official_em": official.calc_em_score(refs, answer),
+        "official_f1": official.calc_f1_score(refs, answer),
+    }
+
+
+def verdict(answer, group):
+    if not normalize(answer):
+        return "empty"
+    refused = normalize(answer) == normalize(NO_CONTEXT_ANSWER)
+    if group == "out":
+        return "correct_refusal" if refused else "unsupported_answer"
+    return "false_refusal" if refused else "answered"
+
+
+def delta_summary(rows, metric):
+    project = [row["scores"]["project_" + metric] for row in rows]
+    official = [row["scores"]["official_" + metric] for row in rows]
+    differences = [round(b - a, 10) for a, b in zip(project, official)]
+    return {
+        "project_percent": 100 * sum(project) / len(rows),
+        "official_percent": 100 * sum(official) / len(rows),
+        "official_minus_project_pp": 100 * sum(differences) / len(rows),
+        "official_lower": sum(value < 0 for value in differences),
+        "same": differences.count(0),
+        "official_higher": sum(value > 0 for value in differences),
+    }
+
+
+def investigate(inside, by_id, official, config):
+    indexed = {row["question_id"]: row for row in inside}
+    cases = []
+    for question_id in CASE_IDS:
+        row = indexed[question_id]
+        selected = [by_id[key] for key in row["retrieved_chunk_ids"]]
+        evidence = next(
+            chunk for chunk in by_id.values()
+            if chunk["source_id"] in row["source_ids"] and any(
+                normalize(ref) in normalize(chunk["text"]) for ref in row["answers"]
+            )
+        )
+        context = "[{}] {}".format(evidence["source_id"], evidence["text"])
+        prompt = GENERATION_PROMPT.format(context=context, question=row["question"])
+        oracle = _generate(prompt, config.max_tokens, config.temperature)
+        cases.append({
+            **row,
+            "retrieved_chunks": selected,
+            "gold_chunk": evidence,
+            "gold_chunk_answer": oracle,
+            "gold_chunk_scores": score(row["answers"], oracle, official),
+        })
+    return cases
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--assets", type=Path, required=True)
+    parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--port", type=int, default=8080)
+    args = parser.parse_args()
+    if not 1 <= args.port <= 65535:
+        parser.error("--port must be between 1 and 65535")
+    pipeline_module.LLM_URL = "http://127.0.0.1:{}/v1/chat/completions".format(args.port)
+    assets = args.assets
+    output = args.out
+    output.mkdir(parents=True, exist_ok=True)
+    data = assets / "data" / "cmrc2018"
+    gold = load_records(data / "eval" / "smoke_test.jsonl")
+    outside = load_records(Path(__file__).with_name("out_of_kb.jsonl"))
+    if len(gold) != 50 or len(outside) != 30:
+        parser.error("Expected the frozen 50-question smoke set and 30 out-of-library questions")
+    controls = set(random.Random(505).sample(sorted(gold), 30))
+    raw = assets / "sources" / "cmrc2018"
+    official = load_official(raw)
+    knowledge = data / "knowledge" / "smoke"
+    corpus = [normalize(path.read_text(encoding="utf-8")) for path in knowledge.glob("*.txt")]
+    if len(corpus) != 148:
+        parser.error("Expected the frozen 148-document smoke library")
+    for row in outside.values():
+        anchor = normalize(row["anchor"])
+        if not anchor or any(anchor in document for document in corpus):
+            parser.error("Out-of-library anchor needs review: " + row["question_id"])
+    config = PipelineConfig(temperature=0.0, top_k=1)
+    embedder = assets / "runtime/storage/models/MintplexLabs/multilingual-e5-small"
+    pipeline = RagPipeline(knowledge, embedder, config=config)
+    by_id = {chunk["chunk_id"]: chunk for chunk in pipeline.chunks}
+    manifest = json.loads((data / "manifest.json").read_text(encoding="utf-8"))
+    models = json.loads((assets / "models" / "manifest.json").read_text(encoding="utf-8"))
+    inside_rows, outside_rows = [], []
+    # A fresh file prevents accidental mixing with predictions from a different run.
+    with (output / "predictions.jsonl").open("w", encoding="utf-8") as file:
+        for group, rows, results in (
+            ("in", gold, inside_rows), ("out", outside, outside_rows)
+        ):
+            for question_id, question in rows.items():
+                prediction = pipeline.answer(question["question"])
+                row = {
+                    **question, **prediction, "group": group,
+                    "control": question_id in controls,
+                    "verdict": verdict(prediction["answer"], group),
+                }
+                if group == "in":
+                    row["scores"] = score(row["answers"], row["answer"], official)
+                results.append(row)
+                print(json.dumps(row, ensure_ascii=False), file=file, flush=True)
+                print(group, len(results), question_id, flush=True)
+
+    official_gold = [{"qas": [
+        {"query_id": key, "answers": row["answers"]} for key, row in gold.items()
+    ]}]
+    official_predictions = {row["question_id"]: row["answer"] for row in inside_rows}
+    official_f1, official_em, total, missing = official.evaluate(official_gold, official_predictions)
+    em, f1 = (delta_summary(inside_rows, metric) for metric in ("em", "f1"))
+    assert total == len(gold) and missing == 0
+    assert abs(official_f1 - f1["official_percent"]) < 1e-9
+    assert abs(official_em - em["official_percent"]) < 1e-9
+    summary = {
+        "data_fingerprint": manifest["run_fingerprint"],
+        "cmrc_commit": manifest["source_commit"],
+        "model_sha256": models["llm"]["sha256"],
+        "embedder_revision": models["embedding"]["huggingface_revision"],
+        "config": vars(config),
+        "documents": len(corpus),
+        "chunks": len(by_id),
+        "score_questions": len(inside_rows),
+        "em": em, "f1": f1,
+        "refusal": {
+            "out_of_library": dict(Counter(row["verdict"] for row in outside_rows)),
+            "in_library_controls": dict(Counter(row["verdict"] for row in inside_rows if row["control"])),
+            "all_in_library": dict(Counter(row["verdict"] for row in inside_rows)),
+            "out_by_category": {
+                category: dict(Counter(row["verdict"] for row in outside_rows if row["category"] == category))
+                for category in sorted({row["category"] for row in outside_rows})
+            },
+            "control_ids": sorted(controls),
+        },
+    }
+    save(output / "summary.json", summary)
+    save(output / "case_runs.json", investigate(inside_rows, by_id, official, config))
+
+
+if __name__ == "__main__":
+    main()
