@@ -87,6 +87,8 @@ cd course
 
 ## 声明
 
+- P5 的双口径评分、拒答实验和课程验收记录见 [P5 交付](course/p5/README.md)。
+
 - 本项目为课程作业，使用 AI 编程助手辅助开发（环境搭建、数据处理与实验代码），全部实验结果为本机真实运行产物，逐题记录可复查。
 - 测试集为 CMRC2018 公开 dev 集（本项目冻结口径），非官方隐藏 test。
 - 团队分工见 [course/TEAM_TASKS.md](course/TEAM_TASKS.md)。

@@ -1,0 +1,91 @@
+{
+  "data_fingerprint": "fd3078c6a1a146151918f44b7a013e57c662b9a84e211ff73b52176608822508",
+  "cmrc_commit": "c0eb1b6ba219847457e6af3180da722bbeb656af",
+  "model_sha256": "626b4a6678b86442240e33df819e00132d3ba7dddfe1cdc4fbb18e0a9615c62d",
+  "embedder_revision": "4fd851a90ba06323d9428739c08ff91b09a1bfbe",
+  "config": {
+    "retrieval": "hybrid",
+    "rewrite_modes": [],
+    "rerank": false,
+    "top_k": 1,
+    "candidates": 12,
+    "chunk_size": 400,
+    "overlap": 80,
+    "max_tokens": 64,
+    "temperature": 0.0
+  },
+  "documents": 148,
+  "chunks": 279,
+  "score_questions": 50,
+  "em": {
+    "project_percent": 42.0,
+    "official_percent": 42.0,
+    "official_minus_project_pp": 0.0,
+    "official_lower": 0,
+    "same": 50,
+    "official_higher": 0
+  },
+  "f1": {
+    "project_percent": 73.24095469235445,
+    "official_percent": 71.49753017521454,
+    "official_minus_project_pp": -1.7434245169999998,
+    "official_lower": 7,
+    "same": 38,
+    "official_higher": 5
+  },
+  "refusal": {
+    "out_of_library": {
+      "correct_refusal": 30
+    },
+    "in_library_controls": {
+      "answered": 30
+    },
+    "all_in_library": {
+      "answered": 48,
+      "false_refusal": 2
+    },
+    "out_by_category": {
+      "culture": {
+        "correct_refusal": 10
+      },
+      "geography": {
+        "correct_refusal": 10
+      },
+      "science": {
+        "correct_refusal": 10
+      }
+    },
+    "control_ids": [
+      "DEV_0_QUERY_2",
+      "DEV_1014_QUERY_3",
+      "DEV_1036_QUERY_3",
+      "DEV_107_QUERY_0",
+      "DEV_1105_QUERY_1",
+      "DEV_1112_QUERY_0",
+      "DEV_1117_QUERY_3",
+      "DEV_1583_QUERY_3",
+      "DEV_179_QUERY_1",
+      "DEV_1878_QUERY_1",
+      "DEV_192_QUERY_0",
+      "DEV_194_QUERY_0",
+      "DEV_1969_QUERY_0",
+      "DEV_27_QUERY_2",
+      "DEV_28_QUERY_1",
+      "DEV_306_QUERY_3",
+      "DEV_31_QUERY_3",
+      "DEV_364_QUERY_4",
+      "DEV_380_QUERY_2",
+      "DEV_472_QUERY_0",
+      "DEV_523_QUERY_4",
+      "DEV_52_QUERY_0",
+      "DEV_584_QUERY_1",
+      "DEV_596_QUERY_0",
+      "DEV_59_QUERY_3",
+      "DEV_605_QUERY_1",
+      "DEV_60_QUERY_0",
+      "DEV_621_QUERY_1",
+      "DEV_7_QUERY_0",
+      "DEV_93_QUERY_0"
+    ]
+  }
+}
