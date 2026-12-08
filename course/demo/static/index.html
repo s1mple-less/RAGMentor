@@ -1,0 +1,264 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>RAGMentor — 中文百科 RAG 问答演示与实验看板</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">RM</div>
+        <div>
+          <h1 class="brand-title">RAGMentor</h1>
+          <p class="brand-sub">中文百科检索增强问答系统 · 课程演示与实验看板</p>
+        </div>
+      </div>
+
+      <nav class="tabs" role="tablist" aria-label="功能切换">
+        <button class="tab-btn active" data-tab="qa" role="tab" aria-selected="true">
+          在线问答演示
+        </button>
+        <button class="tab-btn" data-tab="dashboard" role="tab" aria-selected="false">
+          实验对比看板
+        </button>
+      </nav>
+
+      <div class="header-meta">
+        <span id="mode-badge" class="pill pill-muted">加载状态中...</span>
+        <span class="pill pill-outline" title="只读公开演示模式，已开启限流保护">只读 · 限流保护</span>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <div id="preview-banner" class="banner banner-amber hidden">
+      <div>
+        <strong>当前为演示预览模式</strong>：未检测到本地 <code>RAGAssets</code> 向量模型或 <code>llama-server</code>，问答页使用内置百科样例进行检索演示，实验看板展示基线样例。连接本地模型并放入 P1 实验目录后将自动切换为实时推理与真实数据。
+      </div>
+    </div>
+
+    <!-- ==================== TAB 1: QA DEMO ==================== -->
+    <section id="tab-qa" class="tab-panel active" role="tabpanel">
+      <div class="card composer-card">
+        <div class="composer-header">
+          <div>
+            <h2 class="section-title">百科问答与原文引用</h2>
+            <p class="section-desc">基于 BM25 + multilingual-e5-small RRF 融合检索与 Qwen2.5-3B 本地生成，答案附带可核验的原文出处与高亮对齐。</p>
+          </div>
+          <div class="composer-toggles">
+            <label class="toggle-chip" title="同题并排展示无 RAG 与 RAG 回答差异">
+              <input type="checkbox" id="toggle-compare" />
+              <span>有无 RAG 双栏对比</span>
+            </label>
+            <label class="toggle-chip" title="通过 SSE 逐字流式展示回答">
+              <input type="checkbox" id="toggle-stream" checked />
+              <span>SSE 流式输出</span>
+            </label>
+          </div>
+        </div>
+
+        <div id="strategy-bar" class="strategy-bar" role="radiogroup" aria-label="检索策略"></div>
+
+        <form id="qa-form" class="qa-form">
+          <input
+            id="question-input"
+            type="text"
+            maxlength="300"
+            placeholder="请输入中文百科问题，例如：《战国无双3》主打哪两大游戏模式？"
+            autocomplete="off"
+          />
+          <button id="ask-btn" type="submit" class="btn btn-primary">提问</button>
+        </form>
+
+        <div class="sample-row">
+          <span class="sample-label">示例问题：</span>
+          <div id="sample-chips" class="sample-chips"></div>
+        </div>
+      </div>
+
+      <div id="qa-error" class="banner banner-red hidden"></div>
+
+      <!-- Single Strategy Result -->
+      <div id="single-result" class="qa-grid hidden">
+        <div class="card answer-card">
+          <div class="card-head">
+            <div class="card-head-left">
+              <span class="card-title">模型回答</span>
+              <span id="answer-strategy-badge" class="pill pill-indigo"></span>
+            </div>
+            <span id="answer-latency" class="meta-text"></span>
+          </div>
+          <div id="answer-body" class="answer-body"></div>
+          <div id="answer-cite-bar" class="answer-cite-bar hidden"></div>
+          <div id="answer-meta-footer" class="answer-footer"></div>
+        </div>
+
+        <div class="card citations-card">
+          <div class="card-head">
+            <span class="card-title">原文引用与证据对齐</span>
+            <div class="legend-inline">
+              <span class="legend-dot hl-answer">答案重合</span>
+              <span class="legend-dot hl-query">问题关键词</span>
+            </div>
+          </div>
+          <div id="citations-list" class="citations-list"></div>
+        </div>
+      </div>
+
+      <!-- Dual-Column Compare Result -->
+      <div id="compare-result" class="hidden">
+        <div class="compare-grid">
+          <div class="card answer-card compare-col-norag">
+            <div class="card-head">
+              <div class="card-head-left">
+                <span class="card-title">无 RAG 基线（纯模型裸答）</span>
+                <span class="pill pill-muted">无外部知识库</span>
+              </div>
+              <span id="cmp-norag-latency" class="meta-text"></span>
+            </div>
+            <div id="cmp-norag-answer" class="answer-body"></div>
+          </div>
+
+          <div class="card answer-card compare-col-rag">
+            <div class="card-head">
+              <div class="card-head-left">
+                <span class="card-title">RAG 增强回答</span>
+                <span id="cmp-rag-badge" class="pill pill-indigo"></span>
+              </div>
+              <span id="cmp-rag-latency" class="meta-text"></span>
+            </div>
+            <div id="cmp-rag-answer" class="answer-body"></div>
+            <div id="cmp-rag-cite-bar" class="answer-cite-bar hidden"></div>
+          </div>
+        </div>
+
+        <div class="card citations-card" style="margin-top: 16px;">
+          <div class="card-head">
+            <span class="card-title">RAG 检索命中的原文证据</span>
+            <div class="legend-inline">
+              <span class="legend-dot hl-answer">答案重合</span>
+              <span class="legend-dot hl-query">问题关键词</span>
+            </div>
+          </div>
+          <div id="cmp-citations-list" class="citations-list"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 2: EXPERIMENT DASHBOARD ==================== -->
+    <section id="tab-dashboard" class="tab-panel" role="tabpanel">
+      <div class="card run-bar-card">
+        <div class="run-bar">
+          <div class="run-selector-wrap">
+            <label for="run-select" class="field-label">选择实验批次（自动读取 P1 / P3 产物）</label>
+            <select id="run-select" class="select-input"></select>
+          </div>
+          <div class="run-actions">
+            <button id="btn-copy-md" class="btn btn-secondary" type="button">复制 Markdown 表格</button>
+            <button id="btn-export-csv" class="btn btn-secondary" type="button">导出 CSV</button>
+          </div>
+        </div>
+        <div id="run-desc" class="run-desc"></div>
+      </div>
+
+      <!-- KPI Summary Cards -->
+      <div id="kpi-grid" class="kpi-grid"></div>
+
+      <!-- Charts -->
+      <div class="charts-grid">
+        <div class="card chart-card">
+          <div class="card-head">
+            <div>
+              <span class="card-title">核心指标对比（EM / 字符 F1 / 检索 Hit@K）</span>
+              <p class="chart-sub">单位：百分比（%），数值越高越好</p>
+            </div>
+            <div class="legend-inline">
+              <span class="legend-swatch sw-em">EM</span>
+              <span class="legend-swatch sw-f1">字符 F1</span>
+              <span class="legend-swatch sw-hit">Hit@K</span>
+            </div>
+          </div>
+          <div id="chart-metrics" class="chart-stage"></div>
+        </div>
+
+        <div class="card chart-card">
+          <div class="card-head">
+            <div>
+              <span class="card-title">效果与延迟权衡（字符 F1 vs 平均耗时）</span>
+              <p class="chart-sub">越靠左上角代表「精度越高且速度越快」</p>
+            </div>
+          </div>
+          <div id="chart-latency" class="chart-stage"></div>
+        </div>
+      </div>
+
+      <!-- Full Comparison Table -->
+      <div class="card table-card">
+        <div class="card-head">
+          <span class="card-title">全配置评测对比表</span>
+          <span id="metric-note" class="meta-text"></span>
+        </div>
+        <div class="table-wrap">
+          <table class="data-table" id="metrics-table">
+            <thead>
+              <tr>
+                <th data-sort="name">配置</th>
+                <th data-sort="exact_match_percent" class="num">EM (%)</th>
+                <th data-sort="character_f1_percent" class="num">字符 F1 (%)</th>
+                <th data-sort="retrieval_hit_at_k_percent" class="num">Hit@K (%)</th>
+                <th data-sort="avg_latency_seconds" class="num">平均延迟 (s)</th>
+                <th data-sort="prediction_records" class="num">评测题数</th>
+              </tr>
+            </thead>
+            <tbody id="metrics-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- Case Inspector -->
+      <div class="card cases-card" id="cases-section">
+        <div class="card-head">
+          <div>
+            <span class="card-title">逐题结果查看器（Case Inspector）</span>
+            <p class="chart-sub">对照标准答案、模型预测与检索命中情况，便于核查误差与典型案例</p>
+          </div>
+          <div id="case-stats-pills" class="case-stats-pills"></div>
+        </div>
+
+        <div class="case-controls">
+          <select id="case-config-select" class="select-input"></select>
+          <div class="filter-pills" id="case-status-filters">
+            <button type="button" class="filter-pill active" data-status="all">全部</button>
+            <button type="button" class="filter-pill" data-status="em">完全匹配 (EM)</button>
+            <button type="button" class="filter-pill" data-status="miss">未完全匹配</button>
+            <button type="button" class="filter-pill" data-status="no_hit">检索未命中</button>
+          </div>
+          <input id="case-search" type="search" class="search-input" placeholder="搜索题号 / 问题 / 答案 / source_id..." />
+        </div>
+
+        <div id="cases-list" class="cases-list"></div>
+
+        <div class="pagination-bar" id="cases-pagination">
+          <button id="btn-prev-page" type="button" class="btn btn-secondary btn-sm">上一页</button>
+          <span id="page-indicator" class="meta-text">第 1 / 1 页</span>
+          <button id="btn-next-page" type="button" class="btn btn-secondary btn-sm">下一页</button>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="footer-inner">
+      <span>RAGMentor · 人工智能基础课程项目（P6 演示与实验看板）</span>
+      <span>数据来源：CMRC2018（CC-BY-SA-4.0） · 模型：Qwen2.5-3B-Instruct / multilingual-e5-small</span>
+    </div>
+  </footer>
+
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+  <script src="/app.js"></script>
+</body>
+</html>

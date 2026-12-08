@@ -1,0 +1,5 @@
+{"question_id": "SAMPLE_001", "question": "《战国无双3》主打哪两大游戏模式？", "answers": ["战史演武和争霸演武"], "source_ids": ["demo_sw3"]}
+{"question_id": "SAMPLE_002", "question": "林俊贤在1991年出演了哪部电视剧？", "answers": ["人海骄阳"], "source_ids": ["demo_ljx"]}
+{"question_id": "SAMPLE_003", "question": "罗店镇位于浙江省哪座城市的哪个区？", "answers": ["金华市婺城区"], "source_ids": ["demo_luodian"]}
+{"question_id": "SAMPLE_004", "question": "RAGMentor 项目默认使用哪个本地大语言模型进行答案生成？", "answers": ["Qwen2.5-3B-Instruct", "Qwen2.5-3B"], "source_ids": ["demo_ragmentor"]}
+{"question_id": "SAMPLE_005", "question": "CMRC2018 中文阅读理解数据集采用什么开源许可协议？", "answers": ["CC-BY-SA-4.0"], "source_ids": ["demo_cmrc"]}

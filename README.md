@@ -68,7 +68,21 @@ cd course
 - 冻结 50 题冒烟集 × 11 配置消融（无RAG / 向量 / BM25 / 混合 / +重写 / +重排 / TopK 1·4·8 / 切块 200·400·800）。
 - 断点续跑：重复执行跳过已完成题目。
 - 评分：`course/evaluate.py`（归一化 EM、字符 F1、Hit@K）。**本项目自建口径，非 CMRC 官方评分器或榜单。**
-- 单测：`python -m unittest discover -s course/tests`（31 项）。
+- 单测：`python -m unittest discover -s course/tests`（含数据管线、RAG 模块与演示服务单测）。
+
+## 在线演示前端与实验看板（P6）
+
+仓库提供独立轻量只读演示站 [`course/demo/`](course/demo/)，直接调用 `course/rag` 混合检索管线与本地 `Qwen2.5-3B`（零额外 Web 框架依赖），集成**百科问答 + 原文引用高亮 + 有无 RAG 双栏对比 + 实验对比看板 + 逐题查看器**，内置只读保护与 IP 限流：
+
+```powershell
+# 预览模式（零依赖，直接体验界面与基线看板）
+python course\demo\server.py --demo --port 7860
+
+# 实时本地 RAG 模式（需先启动 python course\start.py --component model）
+..\RAGAssets\runtime\venv\Scripts\python.exe -X utf8 course\demo\server.py --port 7860 --trust-proxy
+```
+
+打开 `http://127.0.0.1:7860` 即可使用。公网暴露（Cloudflare Tunnel / frp）、接入 P1 全量实验产物与保活检查见 [course/DEPLOY.md](course/DEPLOY.md)。
 
 主要发现（50 题冒烟集）：RAG 使字符 F1 从 7.7 → 62+；对 3B 小模型，Top1 上下文（EM 42%）优于 Top4（26%）；重排/重写收益小、延迟翻倍。检索命中率在此集无区分度（知识库含全部证据文档），需全量库验证。
 
