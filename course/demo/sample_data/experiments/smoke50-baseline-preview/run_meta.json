@@ -1,0 +1,6 @@
+{
+  "title": "50 题冒烟集消融基线（演示样例）",
+  "description": "基于 README 已记录的 50 题冒烟集趋势生成的演示样例数据。将 P1 真实跑完的 3219 题实验目录放入 RAGAssets/experiments/ 或 course/demo/results/ 后，看板会自动识别并优先展示真实结果。",
+  "dataset": "CMRC2018 smoke50（演示预览）",
+  "is_sample": true
+}

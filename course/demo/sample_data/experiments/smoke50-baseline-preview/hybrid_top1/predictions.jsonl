@@ -1,0 +1,5 @@
+{"question_id": "SAMPLE_001", "answer": "战史演武和争霸演武", "retrieved_source_ids": ["demo_sw3"], "latency_seconds": 1.05}
+{"question_id": "SAMPLE_002", "answer": "人海骄阳", "retrieved_source_ids": ["demo_ljx"], "latency_seconds": 0.98}
+{"question_id": "SAMPLE_003", "answer": "金华市婺城区", "retrieved_source_ids": ["demo_luodian"], "latency_seconds": 1.12}
+{"question_id": "SAMPLE_004", "answer": "Qwen2.5-3B-Instruct", "retrieved_source_ids": ["demo_ragmentor"], "latency_seconds": 1.08}
+{"question_id": "SAMPLE_005", "answer": "CC-BY-SA-4.0协议", "retrieved_source_ids": ["demo_cmrc"], "latency_seconds": 1.21}

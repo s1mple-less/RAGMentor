@@ -1,0 +1,82 @@
+{
+  "no_rag": {
+    "total_questions": 50,
+    "prediction_records": 50,
+    "missing_predictions": 0,
+    "exact_match_percent": 2.0,
+    "character_f1_percent": 7.7,
+    "retrieval_hit_at_k_percent": null,
+    "top_k": 4,
+    "avg_latency_seconds": 0.82
+  },
+  "vector_top4": {
+    "total_questions": 50,
+    "prediction_records": 50,
+    "missing_predictions": 0,
+    "exact_match_percent": 24.0,
+    "character_f1_percent": 58.4,
+    "retrieval_hit_at_k_percent": 94.0,
+    "top_k": 4,
+    "avg_latency_seconds": 1.65
+  },
+  "bm25_top4": {
+    "total_questions": 50,
+    "prediction_records": 50,
+    "missing_predictions": 0,
+    "exact_match_percent": 26.0,
+    "character_f1_percent": 60.2,
+    "retrieval_hit_at_k_percent": 96.0,
+    "top_k": 4,
+    "avg_latency_seconds": 1.48
+  },
+  "hybrid_top4": {
+    "total_questions": 50,
+    "prediction_records": 50,
+    "missing_predictions": 0,
+    "exact_match_percent": 26.0,
+    "character_f1_percent": 62.5,
+    "retrieval_hit_at_k_percent": 98.0,
+    "top_k": 4,
+    "avg_latency_seconds": 1.72
+  },
+  "hybrid_top1": {
+    "total_questions": 50,
+    "prediction_records": 50,
+    "missing_predictions": 0,
+    "exact_match_percent": 42.0,
+    "character_f1_percent": 68.4,
+    "retrieval_hit_at_k_percent": 92.0,
+    "top_k": 1,
+    "avg_latency_seconds": 1.09
+  },
+  "adaptive_context": {
+    "total_questions": 50,
+    "prediction_records": 50,
+    "missing_predictions": 0,
+    "exact_match_percent": 44.0,
+    "character_f1_percent": 70.1,
+    "retrieval_hit_at_k_percent": 96.0,
+    "top_k": 4,
+    "avg_latency_seconds": 1.24
+  },
+  "hybrid_rerank": {
+    "total_questions": 50,
+    "prediction_records": 50,
+    "missing_predictions": 0,
+    "exact_match_percent": 28.0,
+    "character_f1_percent": 63.1,
+    "retrieval_hit_at_k_percent": 98.0,
+    "top_k": 4,
+    "avg_latency_seconds": 3.45
+  },
+  "full_pipeline": {
+    "total_questions": 50,
+    "prediction_records": 50,
+    "missing_predictions": 0,
+    "exact_match_percent": 28.0,
+    "character_f1_percent": 62.8,
+    "retrieval_hit_at_k_percent": 98.0,
+    "top_k": 4,
+    "avg_latency_seconds": 4.18
+  }
+}

@@ -17,3 +17,9 @@ jobs:
         run: pip install jieba numpy
       - name: Run course unit tests
         run: python -m unittest discover -s course/tests -v
+      - name: Verify demo server syntax and static assets
+        run: |
+          python -m py_compile course/demo/server.py course/demo/qa_engine.py course/demo/experiments.py course/demo/rate_limit.py
+          test -f course/demo/static/index.html
+          test -f course/demo/static/styles.css
+          test -f course/demo/static/app.js
