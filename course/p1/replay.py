@@ -1,4 +1,4 @@
-"""Recover P1's recorded contexts without a model or external services."""
+"""根据 P1 记录的片段编号还原输入上下文，无需加载模型或连接外部服务。"""
 import hashlib
 import json
 from pathlib import Path
@@ -11,10 +11,13 @@ ASSETS = COURSE.parent.parent / "RAGAssets"
 RESULTS = COURSE / "p1/results"
 
 
+# 对上下文文本 text 的 UTF-8 字节计算摘要，核实还原内容与实验输入是否一致。
 def digest(text):
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
+# 从 assets 读取题集和知识库，按 configs 指定的固定选段方案读取 results 目录的实验记录。
+# 返回全量参考题、旧版 50 题冒烟集编号、片段正文索引和分方案预测。独立验证集另从 validation.jsonl 读取。
 def records(assets, configs, results=RESULTS):
     root = Path(assets) / "data/cmrc2018"
     gold = load_records(root / "eval/test.jsonl")

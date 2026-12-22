@@ -1,4 +1,9 @@
-"""Show a recorded answer, its score and the exact context recovered from CMRC."""
+"""按题号查看四组回答、得分和从 CMRC 原文还原的上下文。
+
+随项目交付的 results.jsonl 按方案分组，每组 3,219 题。开头的 no_rag 组关闭了检索，
+提示词要求模型不知道时回答“知识库中没有足够资料”。这句回答不能用来判断知识库是否缺少证据。
+用 DEV_0_QUERY_0 比较开关检索的效果，用 DEV_14_QUERY_3 查看命中文档却漏掉答案片段的情况。
+"""
 
 import argparse
 import hashlib
@@ -10,6 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from rag.chunking import chunk_document, parse_knowledge_document
 
 
+# 按给定题号读取四组回答，从原始文档还原输入片段并核对上下文摘要，最后输出逐题对照。
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("question_id")

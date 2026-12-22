@@ -1,7 +1,7 @@
-"""Frozen-set ablation runner: one variable per config, resumable per question.
+"""在固定题集上执行消融实验，按方案控制变量，支持逐题断点续跑。
 
-Outputs per config: config.json, predictions.jsonl, metrics.json under
-RAGAssets/experiments/<run-name>/. Re-running skips recorded question_ids.
+各方案在 RAGAssets/experiments/<运行名称>/ 下分别保存配置 config.json、
+模型回答 predictions.jsonl 和指标 metrics.json。再次运行时跳过已有记录的题号。
 """
 
 import argparse
@@ -20,6 +20,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from evaluate import evaluate, load_records
 from rag.pipeline import GENERATION_PROMPT, MODEL, NO_RAG_PROMPT, PipelineConfig, RagPipeline
 
+# [P1] 做消融时成对选择只差一个设置的配置。例如 hybrid_top4 对 hybrid_rerank 观察重排，
+# 对 hybrid_top1 观察选段数量。hybrid_top8 还改了候选池大小，不能把差异全归给段数。
 CONFIGS = {
     "no_rag": None,
     "vector_top4": PipelineConfig(retrieval="vector", top_k=4),
@@ -29,6 +31,7 @@ CONFIGS = {
     "hybrid_rerank": PipelineConfig(retrieval="hybrid", top_k=4, rerank=True),
     "full_pipeline": PipelineConfig(retrieval="hybrid", top_k=4, rerank=True, rewrite_modes=["diversify"]),
     "hybrid_top1": PipelineConfig(retrieval="hybrid", top_k=1),
+    # 此名称对应 P1 已归档的 72% 对照，保留原参数及签名。98%、100% 在 compare_test_ratios.py 单独评估。
     "hybrid_selected": PipelineConfig(retrieval="hybrid", top_k=4, context_score_ratio=0.72),
     "hybrid_top8": PipelineConfig(retrieval="hybrid", top_k=8, candidates=16),
     "hybrid_chunk200": PipelineConfig(retrieval="hybrid", top_k=4, chunk_size=200, overlap=40),
@@ -39,12 +42,14 @@ CONFIGS = {
 LEGACY_CONFIGS = [name for name in CONFIGS if name != "hybrid_selected"]
 
 
+# 将 data 以 JSON 格式写入 path，先写临时文件再替换目标，减少中断留下的半成品。
 def write_json(path, data):
     temporary = path.with_suffix(".tmp")
     temporary.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     temporary.replace(path)
 
 
+# 根据 paths 中的文件计算指纹，检查两次运行使用的输入是否一致。
 def fingerprint(paths):
     digest = hashlib.sha256()
     for path in sorted(paths):
@@ -56,6 +61,7 @@ def fingerprint(paths):
     return digest.hexdigest()
 
 
+# 在输出目录 directory 持有运行锁，防止多个进程同时写入同一批结果。
 @contextmanager
 def run_lock(directory):
     directory.mkdir(parents=True, exist_ok=True)
@@ -76,6 +82,7 @@ def run_lock(directory):
         yield
 
 
+# 读取 path 中已有预测。续跑时才启用 recover，补齐末行换行符或截去中断产生的残缺末行。
 def load_predictions(path, recover=False):
     if not path.exists():
         return {}
@@ -94,6 +101,7 @@ def load_predictions(path, recover=False):
     return load_records(path)
 
 
+# 按方案名 name 判断是否评估检索，将 gold 与 predictions 对齐评分。details 可接收逐题结果，同时汇总平均耗时和段数。
 def score_predictions(name, gold, predictions, details=None):
     metrics = evaluate(gold, predictions, top_k=4, details=details,
                        retrieval_available=name != "no_rag")
@@ -108,6 +116,7 @@ def score_predictions(name, gold, predictions, details=None):
     return metrics
 
 
+# 把方案 name 的逐题得分和指标写到 directory。对照 gold 评估 predictions，并按需对留出题集 holdout 单独计分。
 def score_config(directory, name, gold, predictions, holdout):
     details = []
     metrics = score_predictions(name, gold, predictions, details)
@@ -124,6 +133,8 @@ def score_config(directory, name, gold, predictions, holdout):
     ) if holdout else None)
 
 
+# 运行方案 name。config 控制检索，pipeline_factory 按需创建推理流程，questions 为待评测题集。
+# out_dir 保存断点，holdout 为单独评估的子集，args 控制每批题数和是否只评分。
 def run_config(name, config, pipeline_factory, questions, out_dir, holdout, args):
     directory = out_dir / name
     directory.mkdir(parents=True, exist_ok=True)
@@ -144,6 +155,8 @@ def run_config(name, config, pipeline_factory, questions, out_dir, holdout, args
     if predictions.keys() - questions.keys():
         raise ValueError("Predictions contain unknown question IDs in " + name)
     if not args.score_only:
+        # [P1] 以题号为断点，先去掉预测文件中已完成的题，再截取本轮额度。若有 100 题、已做 60 题、
+        # batch_size=25，这轮最多新增 25 题，下轮剩 15 题。这里按题调用模型，批量指单次运行的题数上限。
         remaining = [row for key, row in questions.items() if key not in predictions]
         remaining = remaining[:args.batch_size]
         if remaining:
@@ -160,6 +173,7 @@ def run_config(name, config, pipeline_factory, questions, out_dir, holdout, args
                         ) from error
                     entry = {"question_id": question_id, **result}
                     out.write(json.dumps(entry, ensure_ascii=False) + "\n")
+                    # 每题写成独立一行后刷新 Python 缓冲区，中断后可读回完整行。flush 本身不保证断电后数据已落盘。
                     out.flush()
                     predictions[question_id] = entry
                     print("[{}] {}/{} {}".format(
@@ -167,6 +181,7 @@ def run_config(name, config, pipeline_factory, questions, out_dir, holdout, args
     return score_config(directory, name, questions, predictions, holdout)
 
 
+# 将 summary 中各方案的指标按相同列顺序写入 path，便于并排对比。
 def write_comparison(path, summary):
     columns = ("total_questions", "prediction_records", "scored_questions", "missing_predictions",
                "exact_match_count", "exact_match_percent", "character_f1_percent",
@@ -180,6 +195,7 @@ def write_comparison(path, summary):
     temporary.replace(path)
 
 
+# 解析 argv，检查输入和运行配置，依次执行指定方案并汇总对照结果。
 def main(argv=None):
     parser = argparse.ArgumentParser()
     parser.add_argument("--assets-dir", type=Path)
@@ -233,6 +249,7 @@ def main(argv=None):
         )
     pipeline_cache = {}
 
+    # 根据 config 创建或复用检索流程，减少重复加载知识库及模型的开销。
     def factory(config):
         if config is None:
             pipeline = RagPipeline.__new__(RagPipeline)
@@ -254,6 +271,7 @@ def main(argv=None):
         manifest_path = out_dir / "run.json"
         if manifest_path.is_file():
             previous = json.loads(manifest_path.read_text(encoding="utf-8"))
+            # [P1] 同名实验要核对输入清单。生成时 rag 下的 Python 源文件按字节参与指纹，注释变化也会触发保护。
             if any(previous.get(key) != value for key, value in inputs.items()):
                 parser.error("Run inputs changed; choose a new --run-name")
         elif args.score_only or any(out_dir.glob("*/predictions.jsonl")):
