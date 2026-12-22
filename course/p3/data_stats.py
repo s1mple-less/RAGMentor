@@ -1,9 +1,5 @@
-"""Corpus and question-set statistics behind the data card.
-
-Reads the generated CMRC2018 adaptation and writes stats.json plus SVG figures.
-Only the standard library and the project chunker are used, so the figures can
-be regenerated in CI without plotting dependencies.
-"""
+"""[P3] 读取 CMRC2018 语料和题集，统计文档长度、问题长度及切块数量，输出数据卡所用的统计表和 SVG 图。
+仅使用标准库与项目分块逻辑，无需另装绘图库。"""
 
 import argparse
 import json
@@ -25,12 +21,14 @@ LENGTH_BUCKETS = (
 PALETTE = ("#2f6f9f", "#c1666b", "#5b8c5a", "#b58b2a", "#7a6aa8")
 
 
+# 汇总数值序列 values 的样本数、分位数和极值，空序列只报告数量。
 def quantiles(values):
     if not values:
         return {"count": 0}
     ordered = sorted(values)
     last = len(ordered) - 1
 
+    # fraction 为 0 到 1 的分位位置，取排序后与该位置最接近的样本。
     def at(fraction):
         return ordered[min(last, max(0, int(round(fraction * last))))]
 
@@ -45,6 +43,7 @@ def quantiles(values):
     }
 
 
+# 将 values 中的长度按预设区间分组计数。
 def bucket_lengths(values):
     counts = Counter()
     for value in values:
@@ -55,6 +54,7 @@ def bucket_lengths(values):
     return dict(counts)
 
 
+# 按 edges 指定的分界点统计 values 各区间频数，常规区间左闭右开。
 def histogram(values, edges):
     counts = [0] * (len(edges) - 1)
     for value in values:
@@ -68,6 +68,7 @@ def histogram(values, edges):
     return counts
 
 
+# 构建 SVG 开头。width、height 指定画布宽高，title 描述图表内容。
 def svg_document(width, height, title):
     return [
         '<svg xmlns="http://www.w3.org/2000/svg" width="{}" height="{}" '
@@ -78,11 +79,13 @@ def svg_document(width, height, title):
     ]
 
 
+# 生成文字标签，x、y 指定位置，text 是内容，size 是字号，anchor、weight、fill 分别控制对齐、字重和颜色。
 def svg_text(x, y, text, size=12, anchor="middle", weight="normal", fill="#333333"):
     return '<text x="{}" y="{}" font-size="{}" text-anchor="{}" font-weight="{}" fill="{}">{}</text>'.format(
         x, y, size, anchor, weight, fill, text)
 
 
+# 把柱状图写到 path。title 为标题，labels 与 values 按位置配对，value_suffix 是数值单位，note 是附注。
 def write_bar_chart(path, title, labels, values, value_suffix="", note=""):
     width, height = 760, 380
     left, right, top, bottom = 70, 30, 60, 90
@@ -108,6 +111,7 @@ def write_bar_chart(path, title, labels, values, value_suffix="", note=""):
     path.write_text("\n".join(lines + ["</svg>"]) + "\n", encoding="utf-8")
 
 
+# 将直方图写到 path。title 是图名，counts 与 edges 表示频数和区间边界，x_label 为横轴名称，note 为附注。
 def write_histogram(path, title, counts, edges, x_label, note=""):
     width, height = 760, 380
     left, right, top, bottom = 70, 30, 60, 90
@@ -134,10 +138,12 @@ def write_histogram(path, title, counts, edges, x_label, note=""):
     path.write_text("\n".join(lines + ["</svg>"]) + "\n", encoding="utf-8")
 
 
+# 逐行解析 path 指向的 JSONL 文件，得到记录列表。
 def load_jsonl(path):
     return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
 
 
+# 统计 directory 中的正文、句子和切块规模。mapping 是来源映射，mapping_key 指定要查的路径字段，data_root 是相对路径的基准。
 def corpus_stats(directory, mapping, data_root, mapping_key):
     present = {
         source_id: entry for source_id, entry in mapping.items()
@@ -183,6 +189,7 @@ def corpus_stats(directory, mapping, data_root, mapping_key):
     }, bodies
 
 
+# 统计样本 rows 的问题与答案。question_of、answers_of 是提取字段的函数，让两种数据格式共用一套统计逻辑。
 def question_stats(rows, question_of, answers_of):
     questions = [question_of(row) for row in rows]
     answer_lists = [answers_of(row) for row in rows]
@@ -204,6 +211,7 @@ def question_stats(rows, question_of, answers_of):
     }, questions, first_answers
 
 
+# 读取知识库与各题集，生成数据卡使用的统计结果及图表。
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--assets-dir", type=Path)
@@ -234,18 +242,23 @@ def main():
     validation_rows = load_jsonl(eval_dir / "validation.jsonl")
     train_rows = load_jsonl(eval_dir / "train_sft.jsonl")
 
+    # 从常规评测记录 row 取出题干。
     def plain_question(row):
         return row["question"]
 
+    # 从微调样本 row 的输入模板中截取题干。
     def sft_question(row):
         return row["input"].split("问题：\n", 1)[1]
 
+    # 从微调样本 row 中分离原文，避免把题干长度计入正文。
     def sft_context(row):
         return row["input"].split("原文：\n", 1)[1].split("\n\n问题：", 1)[0]
 
+    # 从评测记录 row 取出全部参考答案。
     def plain_answers(row):
         return row["answers"]
 
+    # 将微调记录 row 的单个输出包装成列表，以便复用多答案统计函数。
     def sft_answers(row):
         return [row["output"]]
 

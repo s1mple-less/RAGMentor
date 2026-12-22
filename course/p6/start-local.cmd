@@ -1,4 +1,5 @@
 @echo off
+rem [P6] 从仓库根目录启动问答。优先使用项目虚拟环境运行实时模型，缺少环境时启动预览。
 setlocal
 cd /d "%~dp0..\.."
 set "PY=..\RAGAssets\runtime\venv\Scripts\python.exe"

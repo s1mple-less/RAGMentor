@@ -1,17 +1,19 @@
-"""Configurable Chinese sentence-aware chunking, adapted from the course
-OverlapParagraphTextSplitter idea: sentence accumulation with overlap carry.
-"""
+"""[P3] 解析知识库文件头，按中文句界切分正文，并保留来源和片段编号。
+参考课程 OverlapParagraphTextSplitter 的做法，用上一段末尾的完整句子衔接下一段。"""
 
 import re
 
 SENTENCE_END = "。！？!?；;"
 
 
+# 将正文 text 按句末标点拆分，保留标点，滤掉只有空白的部分。
 def split_sentences(text):
     parts = re.split(r"(?<=[。！？!?；;])", text)
     return [part for part in parts if part.strip()]
 
 
+# 把 text 逐句拼成片段列表。chunk_size 是目标字符数，overlap 是换段时可带到下一段的字符预算。
+# 尽量保留完整句子，因此实际重叠可能少于预算。单句过长时按字符截开。
 def chunk_text(text, chunk_size=400, overlap=80):
     if chunk_size <= 0 or overlap < 0 or overlap >= chunk_size:
         raise ValueError("Require chunk_size > overlap >= 0")
@@ -45,6 +47,7 @@ def chunk_text(text, chunk_size=400, overlap=80):
     return [chunk for chunk in chunks if chunk.strip()]
 
 
+# 从一份知识库文件的完整文本 text 中读取标题、来源 ID 和正文。缺少必要头部时停止处理。
 def parse_knowledge_document(text):
     # [P3] 文件头依次为标题、来源 ID、分隔空行。读完两项后跳过分隔行，只切正文。
     # 来源 ID 标记整篇文章，后面加 #序号 才能定位到具体片段。
@@ -66,6 +69,8 @@ def parse_knowledge_document(text):
     return {"title": title, "source_id": source_id, "body": body}
 
 
+# 切分已解析的 document，chunk_size 和 overlap 都按字符计。
+# 为每段保留标题和来源，并用“来源ID#段号”标识片段，方便检索后回查原文。
 def chunk_document(document, chunk_size=400, overlap=80):
     pieces = chunk_text(document["body"], chunk_size, overlap)
     return [

@@ -1,1 +1,1 @@
-"""RAGMentor P6 lightweight demo & experiment dashboard package."""
+"""[P6] 本包提供本地问答网页、流式回答接口和只读实验看板。"""

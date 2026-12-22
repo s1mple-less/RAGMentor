@@ -1,8 +1,5 @@
-"""Local ONNX embedder using the already-verified multilingual-e5-small files.
-
-Mean pooling over the attention mask then L2 normalization, matching the
-AnythingLLM native embedder; prefixes 'query: ' / 'passage: ' per model card.
-"""
+"""[P3] 用本地 multilingual-e5-small 的 ONNX 模型把每段文字编码成 384 维向量。
+沿用 AnythingLLM 的掩码平均池化和 L2 归一化方式，批量编码结果可缓存并供检索复用。"""
 
 from pathlib import Path
 import hashlib
@@ -15,6 +12,7 @@ PASSAGE_PREFIX = "passage: "
 
 
 class E5Embedder:
+    # 从 model_dir 读取分词器和量化 ONNX 模型。初始化一次推理会话，供文档和问题共用。
     def __init__(self, model_dir):
         import onnxruntime as ort
         from tokenizers import Tokenizer
@@ -31,6 +29,8 @@ class E5Embedder:
         )
         self.input_names = {item.name for item in self.session.get_inputs()}
 
+    # 将文本列表 texts 编码成二维矩阵，每行对应一条输入，顺序保持不变。
+    # 例如一个问题得到形状 (1, 384)，完整知识库的 5,824 个片段得到 (5824, 384)。
     def embed(self, texts, prefix=PASSAGE_PREFIX, batch_size=8, max_length=512):
         vectors = []
         for start in range(0, len(texts), batch_size):
@@ -48,10 +48,14 @@ class E5Embedder:
                 for name in ("input_ids", "attention_mask", "token_type_ids")
                 if name in self.input_names and name in encoded
             }
+            # 取模型第一个输出，形状为（批量大小，词元数，384）。每个词元对应一行语义表示。
             output = self.session.run(None, feed)[0]
+            # 增加末尾维度，使每个词元的 0/1 标记作用到该词元的全部 384 个分量。
             # [P3] 掩码 [1,1,1,0,0] 表示每个维度只平均前三个位置。同批有长文本时，短文本补齐的零不会拉低平均值。
             mask = encoded["attention_mask"][..., None].astype(np.float32)
+            # 沿词元维求和，只用有效位置的数量作分母。下限 1e-9 避免全是填充时除以零。
             pooled = (output * mask).sum(axis=1) / np.clip(mask.sum(axis=1), 1e-9, None)
+            # 保留长度为 1 的维度，便于每条文本的向量除以自己的模长，实现 L2 归一化。
             norms = np.linalg.norm(pooled, axis=1, keepdims=True)
             # 例如 (3,4) 除以模长 5 变成 (0.6,0.8)，方向不变。零向量把分母换成 1 后仍为零。
             norms[norms == 0] = 1.0
@@ -60,8 +64,10 @@ class E5Embedder:
             return np.zeros((0, 384), dtype=np.float32)
         return np.concatenate(vectors, axis=0).astype(np.float32)
 
+    # texts 要与片段列表顺序一致。cache_dir 存放 .npy 矩阵，命中且形状正确时直接读取。
+    # 模型、分词器、文本内容或顺序改变时，缓存键也会改变，需要重新编码。
     def index(self, texts, cache_dir):
-        """Share a verified ordering of E5 vectors between replay and live demo."""
+        """按模型、分词器和片段顺序校验缓存，使离线回放和实时检索使用同一份向量。"""
         cache_dir = Path(cache_dir)
         cache_dir.mkdir(parents=True, exist_ok=True)
         h = hashlib.sha256(b"e5-mean-passage-512-batch8-v1")
@@ -78,6 +84,7 @@ class E5Embedder:
             if result.shape == (len(texts), 384):
                 return result
         parts = []
+        # 每 256 段报告一次缓存构建进度。内层 embed 默认每次推理 8 段，这两个批次大小用途不同。
         for offset in range(0, len(texts), 256):
             print("Embedding", offset, "/", len(texts), flush=True)
             parts.append(self.embed(texts[offset:offset + 256]))

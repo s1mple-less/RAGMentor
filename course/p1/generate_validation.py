@@ -28,6 +28,7 @@ def generate(question, selected, k, config):
 # 每道题只检索一次。首末段分数从矩阵补算，即使片段没有进入向量前 12 名也有真实分数。
 def submit(pool, engine, record):
     question = record["question"]
+    # 同一道题的两组输入必须取自同一份排名，因此只召回一次，分别截取首段和前四段。
     hits = engine.retrieve(question)["selected"]
     if len(hits) != 4:
         raise ValueError("Expected four candidates")
@@ -85,6 +86,7 @@ def main():
             return
         engine = pipeline.RagPipeline(kb, root / "runtime/storage/models/MintplexLabs/multilingual-e5-small",
                                       config=config, index_dir=root / "runtime/e5-cache")
+        # 把尚未写出的任务按提交顺序排队。并发量由 workers 限制，队列满时等待最早一对，保持输出顺序稳定。
         pending = deque()
         with path.open("a", encoding="utf8") as out, ThreadPoolExecutor(args.workers) as pool:
             for qid, record in gold.items():

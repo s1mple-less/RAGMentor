@@ -1,11 +1,5 @@
-"""Assemble report chapters into a print-ready HTML and PDF.
-
-Chapters are plain Markdown files under chapters/, concatenated in filename
-order. The Markdown subset supported here is the one the report uses:
-headings, paragraphs, bullet/numbered lists, tables, fenced code, blockquotes,
-horizontal rules, images and inline bold/code/links. PDF printing uses the
-locally installed Edge in headless mode, so no extra Python packages are needed.
-"""
+"""按文件名顺序拼接报告章节，把实验数据和图片嵌入可打印的 HTML，再用本地 Edge 无界面打印为 PDF。
+仅解析本报告需要的 Markdown 语法，如标题、列表、表格、代码块、引用与图片。"""
 
 import argparse
 import html
@@ -51,6 +45,7 @@ section:first-child h2 {margin-top:22pt}
 .compact td,.compact th {padding:3pt 4pt}
 """
 
+# 根据报告目录 report_dir 定位回放结果，生成留出题集的 Markdown 对比表。
 def replay_text(report_dir):
     root = report_dir.parent / "p1/strategy/results"
     if not (root / "summary.json").is_file():
@@ -72,6 +67,7 @@ LINK = re.compile(r"\[([^\]]+)\]\(([^)]+)\)")
 IMAGE = re.compile(r"!\[([^\]]*)\]\(([^)]+)\)")
 
 
+# 把 text 中的行内代码、粗体和链接等标记转换为 HTML。
 def inline(text):
     escaped = html.escape(text)
     escaped = IMAGE.sub(lambda m: '<img alt="{}" src="{}"/>'.format(m.group(1), m.group(2)), escaped)
@@ -80,10 +76,12 @@ def inline(text):
     return INLINE_CODE.sub(lambda m: "<code>{}</code>".format(m.group(1)), escaped)
 
 
+# 把 Markdown 表格的一行 line 拆成单元格。
 def split_row(line):
     return [cell.strip() for cell in line.strip().strip("|").split("|")]
 
 
+# 将报告正文 markdown 的段落、列表、代码块和表格等转换成 HTML。
 def convert(markdown):
     lines = markdown.splitlines()
     output = []
@@ -166,7 +164,9 @@ def convert(markdown):
     return "\n".join(output)
 
 
+# 以 base_dir 为参照解析 markdown 中的图片位置，使合并后的报告仍能找到插图。
 def resolve_images(markdown, base_dir):
+    # 根据正则匹配对象 match 提取图片说明与路径，替换原来的引用。
     def replace(match):
         target = match.group(2)
         if target.startswith(("http://", "https://", "data:")):
@@ -177,6 +177,7 @@ def resolve_images(markdown, base_dir):
     return IMAGE.sub(replace, markdown)
 
 
+# 依次读取报告章节，合并实验结果并按选项导出 HTML 或 PDF。
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--report-dir", type=Path)
@@ -194,6 +195,7 @@ def main():
     combined = []
     for chapter in chapters:
         markdown = chapter.read_text(encoding="utf-8")
+        # 把占位符替换为实际归档的策略对比表，避免手工复制百分比时把验证集和测试集混淆。
         markdown = markdown.replace("<!-- replay-results -->", replay_text(report_dir))
         combined.append(re.sub(r"\]\(\.\./([^)]*)\)", r"](\1)", markdown).strip())
         style = {"03": "data", "05": "compact", "07": "compact", "08": "compact"}.get(chapter.name[:2], "")
@@ -237,7 +239,7 @@ def main():
                 try:
                     process.wait(timeout=5)
                 except subprocess.TimeoutExpired:
-                    # Some Edge profiles keep a helper alive after printing.
+                    # 部分 Edge 配置会在打印完毕后保留辅助进程。
                     pass
     print("PDF:", pdf_path, pdf_path.stat().st_size, "bytes")
 

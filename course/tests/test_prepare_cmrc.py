@@ -1,3 +1,5 @@
+# 用临时构造的阅读理解数据验证文档分组、去重、题集隔离、输出清单和重复执行时的文件保护。
+
 import contextlib
 import hashlib
 import importlib.util
@@ -19,6 +21,7 @@ prepare_cmrc = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(prepare_cmrc)
 
 
+# 用题号 question_id、题干 question 和参考答案 answers 构造原始问答样本。
 def qa(question_id, question, answers=None):
     return {
         "query_id": question_id,
@@ -27,6 +30,7 @@ def qa(question_id, question, answers=None):
     }
 
 
+# 将上下文编号 context_id、标题 title、正文 body 和问题列表 questions 组合为测试文档。
 def document(context_id, title, body, questions):
     return {
         "context_id": context_id,
@@ -36,15 +40,18 @@ def document(context_id, title, body, questions):
     }
 
 
+# 把测试数据 value 序列化到 path，供预处理程序读取。
 def write_json(path, value):
     path.write_text(json.dumps(value, ensure_ascii=False), encoding="utf-8")
 
 
+# 读取 path 的逐行 JSON 结果，便于逐条断言。
 def read_jsonl(path):
     return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
 
 
 class PrepareCMRCTests(unittest.TestCase):
+    # 给测试类 cls 准备临时数据和包含边界情况的原始样本。
     @classmethod
     def setUpClass(cls):
         cls.temporary = tempfile.TemporaryDirectory(prefix="prepare-cmrc-test-")
@@ -101,10 +108,12 @@ class PrepareCMRCTests(unittest.TestCase):
             smoke_questions=1, distractors=2,
         )
 
+    # 清理测试类 cls 使用的临时资源。
     @classmethod
     def tearDownClass(cls):
         cls.temporary.cleanup()
 
+    # 运行小规模数据准备流程，kwargs 可覆盖默认抽样参数。
     def run_prepare(self, **kwargs):
         parameters = {"smoke_questions": 1, "distractors": 2}
         parameters.update(kwargs)
@@ -112,17 +121,20 @@ class PrepareCMRCTests(unittest.TestCase):
             self.raw_dir, self.output_dir, prepare_cmrc.SOURCE_COMMIT, **parameters
         )
 
+    # 记录输出目录各文件的字节内容，供重跑前后比较。
     def snapshot(self):
         return {
             path.relative_to(self.output_dir).as_posix(): path.read_bytes()
             for path in self.output_dir.rglob("*") if path.is_file()
         }
 
+    # 按原始上下文编号索引清单中的来源映射，便于核对去重结果。
     def aliases(self):
         return {
             alias["context_id"]: alias for alias in self.manifest["raw_source_mapping"]
         }
 
+    # 检查知识库仅含标题、来源和原始正文，不把题干或答案列表写入。
     def test_knowledge_contains_only_title_source_and_original_context(self):
         originals = {record["context_text"] for record in self.dev + self.train}
         for source_id, mapping in self.manifest["file_mapping"].items():
@@ -142,6 +154,7 @@ class PrepareCMRCTests(unittest.TestCase):
                     (self.output_dir / mapping["full"]).read_bytes(),
                 )
 
+    # 检查开发集中的有效问题保留多个参考答案。
     def test_all_valid_dev_qas_keep_multiple_references(self):
         rows = read_jsonl(self.output_dir / "eval/test.jsonl")
         self.assertEqual([row["question_id"] for row in rows], ["DEV_Q0", "DEV_Q1"])
@@ -157,6 +170,7 @@ class PrepareCMRCTests(unittest.TestCase):
         self.assertEqual(removed["empty_question_id"], 1)
         self.assertEqual(removed["empty_or_invalid_answer_values"], 4)
 
+    # 检查标准来源引用可解析，生成的编号适合作文件名。
     def test_canonical_references_exist_and_ids_are_filename_safe(self):
         aliases = self.aliases()
         canonical = aliases["DEV/unsafe:..\\CON"]["canonical_source_id"]
@@ -182,6 +196,7 @@ class PrepareCMRCTests(unittest.TestCase):
         dedup = self.manifest["counts"]["body_deduplication"]
         self.assertGreaterEqual(dedup["cross_split_duplicate_contexts"], 1)
 
+    # 检查按标题、正文、题干以及间接关联关系查重的效果。
     def test_title_body_question_and_transitive_leakage_are_removed(self):
         train = read_jsonl(self.output_dir / "eval/train_sft.jsonl")
         validation = read_jsonl(self.output_dir / "eval/validation.jsonl")
@@ -202,6 +217,7 @@ class PrepareCMRCTests(unittest.TestCase):
         self.assertEqual(removed["empty_question"], 1)
         self.assertEqual(removed["empty_answers"], 1)
 
+    # 检查各数据划分之间不存在文档组或规范化问题交叉。
     def test_document_groups_and_questions_do_not_cross_splits(self):
         split_groups = self.manifest["split_groups"]
         for first, second in (("train", "validation"), ("train", "test"), ("validation", "test")):
@@ -240,6 +256,7 @@ class PrepareCMRCTests(unittest.TestCase):
         self.assertTrue(question_sets["train"].isdisjoint(question_sets["validation"]))
         self.assertTrue(question_sets["train"].isdisjoint(question_sets["test"]))
 
+    # 检查微调样本选取首个非空答案，验证集仍保留多份参考答案。
     def test_alpaca_uses_first_nonblank_answer_and_validation_keeps_references(self):
         rows = read_jsonl(self.output_dir / "eval/train_sft.jsonl")
         raw = {item["query_id"]: item for record in self.train for item in record["qas"]}
@@ -255,6 +272,7 @@ class PrepareCMRCTests(unittest.TestCase):
         self.assertTrue(validation)
         self.assertTrue(all(len(row["answers"]) == 2 for row in validation))
 
+    # 检查小规模知识库包含测试证据，干扰文档只来自最终训练划分。
     def test_smoke_uses_test_evidence_and_only_final_train_distractors(self):
         smoke = read_jsonl(self.output_dir / "eval/smoke_test.jsonl")
         test = read_jsonl(self.output_dir / "eval/test.jsonl")
@@ -269,6 +287,7 @@ class PrepareCMRCTests(unittest.TestCase):
         self.assertTrue(evidence.isdisjoint(selection["distractor_source_ids"]))
         self.assertEqual(len(list((self.output_dir / "knowledge/smoke").glob("*.txt"))), 3)
 
+    # 验证重跑输出逐字节一致，并保留不归程序管理的文件。
     def test_repeat_is_byte_deterministic_and_preserves_unowned_files(self):
         marker = self.output_dir / "user-owned.txt"
         marker.write_text("keep", encoding="utf-8")
@@ -280,6 +299,7 @@ class PrepareCMRCTests(unittest.TestCase):
         self.assertEqual(global_state, random.getstate())
         self.assertEqual(marker.read_text(encoding="utf-8"), "keep")
 
+    # 检查变更已有生成参数时拒绝写入，避免混用不同版本。
     def test_parameter_changes_are_rejected_without_writes(self):
         before = self.snapshot()
         for parameters in (
@@ -292,6 +312,7 @@ class PrepareCMRCTests(unittest.TestCase):
                     self.run_prepare(**parameters)
                 self.assertEqual(before, self.snapshot())
 
+    # 检查包括试验集在内的原始输入变更后，已有输出保持不变。
     def test_changed_raw_input_including_trial_is_rejected_without_writes(self):
         before = self.snapshot()
         for split in ("train", "dev", "trial"):
@@ -306,6 +327,7 @@ class PrepareCMRCTests(unittest.TestCase):
             finally:
                 path.write_bytes(original)
 
+    # 核对清单中的来源、许可证、文件摘要和生成物。
     def test_manifest_hashes_provenance_license_and_generated_files(self):
         self.assertEqual(self.manifest["source_commit"], prepare_cmrc.SOURCE_COMMIT)
         self.assertEqual(self.manifest["source"]["url"], "https://github.com/ymcui/cmrc2018")
@@ -323,6 +345,7 @@ class PrepareCMRCTests(unittest.TestCase):
             self.assertFalse(data.startswith(b"\xef\xbb\xbf"))
             data.decode("utf-8")
 
+    # 确认已经过人工修改的生成文件不会被静默覆盖。
     def test_modified_generated_file_is_not_silently_overwritten(self):
         path = self.output_dir / "eval/test.jsonl"
         original = path.read_bytes()
@@ -335,6 +358,7 @@ class PrepareCMRCTests(unittest.TestCase):
         finally:
             path.write_bytes(original)
 
+    # 检查程序能够补回清单中存在但磁盘上缺失的文件。
     def test_missing_owned_file_is_recreated(self):
         path = self.output_dir / "eval/smoke_test.jsonl"
         original = path.read_bytes()
@@ -342,6 +366,7 @@ class PrepareCMRCTests(unittest.TestCase):
         self.run_prepare()
         self.assertEqual(path.read_bytes(), original)
 
+    # 验证参数无效或输入输出路径重叠时不会写入数据。
     def test_invalid_parameters_and_raw_overlap_do_not_write(self):
         before = self.snapshot()
         for parameters in (
@@ -357,6 +382,7 @@ class PrepareCMRCTests(unittest.TestCase):
             prepare_cmrc.prepare(self.raw_dir, self.output_dir, "0" * 40)
         self.assertEqual(before, self.snapshot())
 
+    # 检查命令行默认值与参数错误处理，不执行完整预处理。
     def test_cli_defaults_and_error_handling_without_processing(self):
         counts = {"train_sft_questions": 1, "validation_questions": 0, "test_questions": 1, "smoke_questions": 1}
         arguments = ["--raw-dir", str(self.raw_dir), "--output-dir", str(self.output_dir),
@@ -373,6 +399,7 @@ class PrepareCMRCTests(unittest.TestCase):
                     prepare_cmrc.main(arguments)
             self.assertEqual(error.exception.code, 2)
 
+    # 检查空样本仍生成符合约定的空输出和知识库目录。
     def test_empty_fixture_emits_empty_outputs_and_knowledge_directories(self):
         raw_dir = self.root / "empty-raw"
         raw_dir.mkdir()
@@ -394,6 +421,7 @@ class PrepareCMRCTests(unittest.TestCase):
             smoke_questions=0, distractors=0,
         ), manifest)
 
+    # 确认小数据集的抽样量受可用记录数限制，并保护已有的外部文件。
     def test_tiny_direct_raw_fixture_caps_selection_and_protects_unowned_output(self):
         raw_dir = self.root / "tiny-raw"
         raw_dir.mkdir()

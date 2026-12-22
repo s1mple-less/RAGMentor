@@ -30,6 +30,7 @@ def extra_answers(engine, question, pair, pool):
     if [hit["chunk"]["chunk_id"] for hit in hits] != pair[TOP4]["retrieved_chunk_ids"]:
         raise ValueError("RRF order changed: " + pair["question_id"])
     scores = [hit["rrf_score"] for hit in hits]
+    # 多个比例可能保留相同数量的片段，先用集合去重。已有首段和四段答案，只需补两段或三段。
     sizes = {count_kept(scores, r) for r in RATIOS} - {1, 4}
     jobs = {str(k): pool.submit(generate, question, hits, k, engine.config) for k in sorted(sizes)}
     return pair["question_id"], scores, jobs
@@ -53,6 +54,7 @@ def summarize(gold, pairs, extra):
         precision = recall = 0.0
         for qid, target in gold.items():
             row = extra[qid]
+            # 例如融合分为 [0.03, 0.03, 0.02, 0.01]，比例为 1 时两段并列最高，都会保留。
             k = count_kept(row["rrf"], ratio)
             counts[k] += 1
             pred = pairs[qid][{1: TOP1, 4: TOP4}[k]] if k in (1, 4) else row["answers"][str(k)]

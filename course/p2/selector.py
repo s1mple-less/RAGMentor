@@ -1,3 +1,5 @@
+# [P2] 沿用融合后的候选顺序，按首末段的 E5 余弦分差选择上下文，返回所选片段、分数和选择原因。
+
 from __future__ import annotations
 
 
@@ -44,6 +46,7 @@ def select_adaptive_candidates(candidates, vector_scores, top_k, gap_delta):
 
     # 保留 RRF 排名，向量相似度只用于决定选取几段。
     ordered = candidates[:top_k]
+    # 只有一个候选时没有其他段可比较，直接返回，并用原因字段区分“仅有一段”和“达到阈值”。
     if len(ordered) == 1:
         return ordered, list(vector_scores[:1]), True, False, compute_gap_delta(ordered[0], ordered[0]), gap_delta, "only_one_candidate"
 

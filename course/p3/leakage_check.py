@@ -1,10 +1,5 @@
-"""Train/validation versus test leakage audit for the CMRC2018 adaptation.
-
-Reuses the normalization from prepare_cmrc.py so the audit matches the口径 that
-produced the splits: NFKC plus collapsed whitespace, casefold for questions.
-Checks exact overlap at source, title, body, document-group and question level,
-then looks for near-duplicate questions with a character-bigram Jaccard scan.
-"""
+"""[P3] 沿用数据划分时的文本规范化规则，交叉核对训练、验证和测试集的来源、标题、正文、文档组与问题。
+再按相邻字符对的集合相似度查找近似问题，输出待复核记录。"""
 
 import argparse
 import json
@@ -18,6 +13,7 @@ from p3.prepare_cmrc import _key, _question_key
 from p3.chunking import parse_knowledge_document
 
 
+# 从 data_root 加载知识文档，按来源 ID 保存规范化后的标题与正文。
 def load_corpus(data_root):
     corpus = {}
     for path in sorted((data_root / "knowledge" / "full").glob("*.txt")):
@@ -31,14 +27,17 @@ def load_corpus(data_root):
     return corpus
 
 
+# 从 path 逐行读取 JSON 记录，跳过空行。
 def load_jsonl(path):
     return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
 
 
+# 提取微调记录 row 输入模板中“问题”之后的内容。
 def sft_question(row):
     return row["input"].split("问题：\n", 1)[1]
 
 
+# 为题集 rows 创建查重索引。question_of、sources_of 分别提取问题与来源，corpus 提供正文，mapping 提供文档组。
 def index_split(rows, corpus, question_of, sources_of, mapping):
     question_keys = []
     source_ids = set()
@@ -57,10 +56,12 @@ def index_split(rows, corpus, question_of, sources_of, mapping):
     }
 
 
+# 把 text 拆成相邻字符对的集合，短于两个字符时保留原串。
 def bigrams(text):
     return {text[index:index + 2] for index in range(len(text) - 1)} or {text}
 
 
+# 对照 train_questions 和 test_questions 查找近似题。threshold 是相似度下限，shortlist 限制候选数量。
 def near_duplicates(train_questions, test_questions, threshold, shortlist=3):
     postings = defaultdict(list)
     test_grams = []
@@ -90,6 +91,7 @@ def near_duplicates(train_questions, test_questions, threshold, shortlist=3):
     return found
 
 
+# 比较 left 和 right 两份索引里的重合项，name 标识这次对照。
 def compare(name, left, right):
     return {
         "pair": name,
@@ -101,6 +103,7 @@ def compare(name, left, right):
     }
 
 
+# 根据 test_rows 的来源在 corpus 中查找证据，核对答案是否出现在正文中，以及正文有无直接包含题干。
 def extractive_checks(test_rows, corpus):
     question_in_body = 0
     answer_in_body = 0
@@ -126,6 +129,7 @@ def extractive_checks(test_rows, corpus):
     }
 
 
+# 构建各数据划分的索引，汇总精确重复、近似重复和证据检查结果。
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--assets-dir", type=Path)

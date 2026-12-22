@@ -60,6 +60,7 @@ def evaluate(gold, predictions, top_k, *, details=None, retrieval_available=None
     exact_matches = 0
     f1_total = 0.0
     retrieval_hits = 0
+    # 无检索基线不具备召回结果，调用方可以显式关闭命中率。未指定时根据预测记录是否带来源字段判断。
     if retrieval_available is None:
         retrieval_available = any("retrieved_source_ids" in row for row in predictions.values())
     for question_id, target in gold.items():
@@ -94,6 +95,7 @@ def evaluate(gold, predictions, top_k, *, details=None, retrieval_available=None
                 "retrieval_hit": hit if scored and retrieval_available else None,
             })
 
+    # 总分分母固定为参考题数。未完成的题不增加分子，因此读中途结果时要同时看 missing_predictions。
     count = len(gold)
     return {
         "total_questions": count,

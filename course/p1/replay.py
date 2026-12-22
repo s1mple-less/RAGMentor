@@ -24,6 +24,7 @@ def records(assets, configs, results=RESULTS):
     smoke = load_records(root / "eval/smoke_test.jsonl")
     excluded = json.loads((results / "holdout.json").read_text("utf-8"))["excluded_question_ids"]
     run = json.loads((results / "run.json").read_text("utf-8"))
+    # 按键名稳定序列化整个题集，防止题号相同但题干、参考答案或来源变动后仍套用旧结果。
     if digest(json.dumps(gold, sort_keys=True)) != run["questions_sha256"]:
         raise ValueError("P1 test set mismatch")
     if set(smoke) != set(excluded) or not smoke.keys() < gold.keys():
@@ -52,6 +53,7 @@ def records(assets, configs, results=RESULTS):
         raise ValueError("Missing P1 predictions")
     if len(groups) == 2:
         for qid in gold:
+            # 分差策略要在一段和四段回答间切换，两组第一段必须一致，否则比较中还混入了排序变化。
             if groups["hybrid_top1"][qid]["retrieved_chunk_ids"] != groups["hybrid_top4"][qid]["retrieved_chunk_ids"][:1]:
                 raise ValueError(f"Incompatible rankings for {qid}")
     return gold, set(smoke), chunks, groups

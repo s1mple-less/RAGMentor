@@ -26,6 +26,7 @@ OUT = Path(__file__).resolve().parent / "results/loss_curve_full.png"
 OUT.parent.mkdir(parents=True, exist_ok=True)
 
 state = json.loads(STATE.read_text(encoding="utf-8"))
+# 训练日志还包含耗时与评估记录。只提取带 loss 的行，让每个损失值都与该行的优化器步数配对。
 records = [r for r in state["log_history"] if "loss" in r]
 steps = [r["step"] for r in records]
 losses = [r["loss"] for r in records]
@@ -33,9 +34,10 @@ losses = [r["loss"] for r in records]
 fig, ax = plt.subplots(figsize=(9, 5), dpi=150)
 ax.plot(steps, losses, color="#c0392b", linewidth=1.4, label="train loss")
 
-# 5 步滑动平均，让下降趋势更清晰
+# 窗口按日志记录计数，记录间隔由训练配置中的 logging_steps 决定。
 window = 5
 if len(losses) >= window:
+    # 取当前记录及之前最多四条记录的均值。开头不足五条时按已有记录数除，避免补零造成虚假下降。
     smooth = [
         sum(losses[max(0, i - window + 1):i + 1]) / len(losses[max(0, i - window + 1):i + 1])
         for i in range(len(losses))

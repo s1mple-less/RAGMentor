@@ -1,4 +1,4 @@
-"""Run the P5 smoke-library audit using the project's local inference service."""
+"""[P5] 在小型知识库上调用本地模型，对照项目和官方评分结果，检查拒答行为，并替换证据以诊断错题。"""
 
 import argparse
 from collections import Counter
@@ -17,14 +17,16 @@ import p2.pipeline as pipeline_module
 from p2.pipeline import PipelineConfig, RagPipeline, _generate
 from p6.prompts import GENERATION_PROMPT, NO_CONTEXT_ANSWER
 
-# These three cases were reviewed after the scoring and refusal run.
+# 这三道题来自评分和拒答实验后的人工复核。
 CASE_IDS = ("DEV_1618_QUERY_3", "DEV_1117_QUERY_3", "DEV_1036_QUERY_0")
 
 
+# 将数据 data 保存到指定路径 path，供后续核查。
 def save(path, data):
     path.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
 
+# 从 checkout 指向的官方仓库加载评分脚本，先核对内容摘要，确保使用指定版本。
 def load_official(checkout):
     path = checkout / "baseline" / "cmrc2018_evaluate.py"
     expected = "c14090c77e22531e58b8170952b74d6ebe6e11f4a605e7feba6e56a7caa2735c"
@@ -38,6 +40,7 @@ def load_official(checkout):
     return scorer
 
 
+# 用项目规则和官方评分器 official 分别比较参考答案 refs 与预测 answer，返回两套 EM 和 F1。
 def score(refs, answer, official):
     return {
         # [P5] 实例见 p5/results/predictions.jsonl 的 DEV_107_QUERY_0。参考“田径”，预测“田径运动员”。
@@ -51,6 +54,7 @@ def score(refs, answer, official):
     }
 
 
+# 根据问题分组 group 判断 answer 是否恰当拒答。库外题和库内题对拒答的判定相反。
 def verdict(answer, group):
     if not normalize(answer):
         return "empty"
@@ -62,6 +66,7 @@ def verdict(answer, group):
     return "false_refusal" if refused else "answered"
 
 
+# 统计 rows 中指标 metric 的两套评分均值、相差的百分点及逐题高低分布。
 def delta_summary(rows, metric):
     project = [row["scores"]["project_" + metric] for row in rows]
     official = [row["scores"]["official_" + metric] for row in rows]
@@ -76,6 +81,7 @@ def delta_summary(rows, metric):
     }
 
 
+# 复查库内记录 inside 的典型案例。by_id 提供片段索引，official 提供官方评分，config 指定实验配置。
 def investigate(inside, by_id, official, config):
     indexed = {row["question_id"]: row for row in inside}
     cases = []
@@ -103,6 +109,7 @@ def investigate(inside, by_id, official, config):
     return cases
 
 
+# 在小规模知识库上运行问答，分别检查评分差异、库内错误拒答和库外无依据回答。
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--assets", type=Path, required=True)
@@ -138,7 +145,7 @@ def main():
     manifest = json.loads((data / "manifest.json").read_text(encoding="utf-8"))
     models = json.loads((assets / "models" / "manifest.json").read_text(encoding="utf-8"))
     inside_rows, outside_rows = [], []
-    # A fresh file prevents accidental mixing with predictions from a different run.
+    # 新批次使用独立文件，避免把另一轮的预测混进本次统计。
     with (output / "predictions.jsonl").open("w", encoding="utf-8") as file:
         for group, rows, results in (
             ("in", gold, inside_rows), ("out", outside, outside_rows)

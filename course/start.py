@@ -1,3 +1,5 @@
+# 按组件启动本地模型、文档采集器和 AnythingLLM 后端，检查端口并记录进程号。课程答辩网页由 p6/local.py 启动。
+
 import argparse
 import json
 import os
@@ -7,6 +9,7 @@ import subprocess
 import sys
 
 
+# 按命令行指定的组件和计算设备启动本地服务，管理启动的子进程。
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--assets-dir", type=Path)
@@ -37,6 +40,7 @@ def main():
             "--device", args.device, "-t", "4", "--parallel", "1",
             "--alias", "qwen2.5-3b", "--host", "127.0.0.1", "--port", "8080",
         ]))
+    # 完整平台需要生成数据库客户端并构建前端。单独启动模型时跳过这些检查。
     if args.component in ("all", "app", "server"):
         if not (project / "server" / "node_modules" / ".prisma" / "client" / "index.js").is_file():
             raise RuntimeError("Generate the Prisma client and migrate the private project database first")
@@ -49,6 +53,7 @@ def main():
     for name, port, directory, command in services:
         with socket.socket() as connection:
             connection.settimeout(1)
+            # 返回 0 表示端口已有程序监听，提前停止以免启动一半才发现端口冲突。
             if connection.connect_ex(("127.0.0.1", port)) == 0:
                 raise RuntimeError("Port {} is already in use; no existing process was stopped".format(port))
     pid_file = assets / "runtime" / "pids.json"

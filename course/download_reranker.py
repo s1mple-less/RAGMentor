@@ -1,3 +1,5 @@
+# 下载并验证可选的 BGE 重排模型及分词器。只有启用重排实验时才需要这些文件。
+
 import hashlib
 import json
 from pathlib import Path
@@ -15,6 +17,7 @@ FILES = {
 }
 
 
+# 下载固定版本的 bge-reranker-base 模型及分词器，并按文件清单核验大小和摘要。
 def main():
     assets = Path(sys.argv[1]) if len(sys.argv) > 1 else Path(__file__).resolve().parents[2] / "RAGAssets"
     target = assets / "models" / "reranker" / "bge-reranker-base"
@@ -41,6 +44,7 @@ def main():
             data = temporary.read_bytes()
         if len(data) != expected["size"]:
             raise RuntimeError("Size mismatch for " + name)
+        # 大文件按清单校验原始内容，普通 Git 文件按包含类型和长度的对象格式计算摘要。
         if "sha256" in expected:
             digest = hashlib.sha256(data).hexdigest()
             if digest != expected["sha256"]:
