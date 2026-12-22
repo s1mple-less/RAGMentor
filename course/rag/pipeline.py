@@ -1,10 +1,10 @@
-"""Configurable RAG pipeline over the frozen CMRC knowledge documents.
+"""在固定的 CMRC 知识库上执行检索增强问答。
 
-Stages (each independently switchable for ablation):
-  retrieval: vector | bm25 | hybrid (RRF fusion)
-  rewrite:   [] or any of decompose/enrich/diversify/step_back
-  rerank:    on/off (local cross-encoder)
-Generation always uses the local Qwen2.5-3B with one fixed prompt template.
+可分别切换以下环节，比较各环节对结果的影响。
+  retrieval：向量检索、BM25 或混合检索（用 RRF 融合）。
+  rewrite_modes：默认不改写，也可组合问题分解、补充信息、多样化和上位提问。
+  rerank：是否启用本地交叉编码器重排。
+有检索的各组使用相同的提示词模板，交给本地 Qwen2.5-3B 生成答案。
 """
 
 from dataclasses import dataclass, field
@@ -40,20 +40,21 @@ MODEL = "qwen2.5-3b"
 
 @dataclass
 class PipelineConfig:
-    retrieval: str = "hybrid"
-    rewrite_modes: list = field(default_factory=list)
-    rerank: bool = False
-    top_k: int = 4
-    candidates: int = 12
-    chunk_size: int = 400
-    overlap: int = 80
-    max_tokens: int = 64
-    temperature: float = 0.1
-    context_score_ratio: float = None
+    retrieval: str = "hybrid"  # bm25 只匹配词语，vector 只比较语义，hybrid 同时使用两路排名。
+    rewrite_modes: list = field(default_factory=list)  # 空列表只检索原问题。每份配置单独创建列表。
+    rerank: bool = False  # 开启后由交叉编码器对融合候选重新打分，需要加载重排模型。
+    top_k: int = 4  # 交给后续选段策略的片段数上限。
+    candidates: int = 12  # 每路召回上限，也是 RRF 融合后保留的候选数上限。
+    chunk_size: int = 400  # 按字符控制片段的目标长度。
+    overlap: int = 80  # 从上一段末尾带入下一段的完整句子合计最多 80 个字符。
+    max_tokens: int = 64  # 生成答案的词元上限，与文档切块的字符数分开计算。
+    temperature: float = 0.1  # 采样时温度越低，输出越偏向高概率词元。
+    context_score_ratio: float = None  # None 关闭比例筛选。0.72 是 P1 原始基线，0.98 和 1.0 是验证集选出的两档。
 
-    # Adaptive candidate budget: gap threshold for Top1/Top4 selection (0 disables).
+    # 用第一段与第四段的余弦分差决定保留一段还是四段。设为 0 时关闭此策略。
     adaptive_gap_delta: float = 0.0
 
+    # 用配置生成可复现的短标识，供续跑时检查参数是否改变。未启用的可选字段按旧版规则省略。
     def signature(self):
         fields = {key: value for key, value in vars(self).items()
                   if not (key == "context_score_ratio" and value is None)
@@ -63,6 +64,8 @@ class PipelineConfig:
         ).hexdigest()[:16]
 
 
+# 把填好的提示词 prompt 发给本地生成服务，返回第一条回复的正文。
+# max_tokens 限制输出词元数，temperature 控制采样随机性，timeout 是请求超时秒数。
 def _generate(prompt, max_tokens, temperature, timeout=180):
     payload = {
         "model": MODEL,
@@ -82,9 +85,14 @@ def _generate(prompt, max_tokens, temperature, timeout=180):
 
 
 class RagPipeline:
+    # 初始化问答流程。knowledge_dir 存放知识库 TXT，embedder_dir 存放 E5，reranker_dir 可选，用于加载重排模型。
+    # config 提供切块和检索参数。index_dir 指定按内容校验的向量缓存目录，优先于单文件缓存 embedding_cache。
+    # 初始化后可重复处理不同问题，文档向量无需逐题重算。
     def __init__(self, knowledge_dir, embedder_dir, reranker_dir=None, config=None,
                  embedding_cache=None, index_dir=None):
         self.config = config or PipelineConfig()
+        # [P3] 从知识库目录按文件名排序读入文本。每篇文章可拆成多段，因此文档数量与向量矩阵行数不同。
+        # 保留来源用于展示引用，真正送进 E5 的是各段 text。
         documents = [
             parse_knowledge_document(path.read_text(encoding="utf-8"))
             for path in sorted(Path(knowledge_dir).glob("*.txt"))
@@ -94,8 +102,12 @@ class RagPipeline:
             self.chunks.extend(
                 chunk_document(document, self.config.chunk_size, self.config.overlap)
             )
-        self.bm25 = BM25Index(self.chunks)
+        # [P2] 建索引在初始化时完成。关键词索引保存词频，语义索引保存向量，两者共用有序片段。
+        # 例如向量第 7 行命中，用 chunks[7] 找回原文，再用 chunk_id 和关键词结果对齐。
+        self.bm25 = BM25Index(self.chunks)  # 两路共用片段列表，矩阵第 i 行对应第 i 个片段。
         self.embedder = E5Embedder(embedder_dir)
+        # [P3] index_dir 路径按内容计算缓存键。下方直接读 embedding_cache 的分支依赖调用者提供匹配文件，
+        # 若更换知识库或切块参数，不能只看旧文件是否存在就断定可复用。
         if index_dir:
             matrix = self.embedder.index([chunk["text"] for chunk in self.chunks], index_dir)
         elif embedding_cache and embedding_cache.is_file():
@@ -110,6 +122,9 @@ class RagPipeline:
         self.vector = VectorIndex(self.chunks, matrix)
         self.reranker = Reranker(reranker_dir) if reranker_dir else None
 
+    # 检索阶段只选证据。question 是原始问题，source_ids 可限制来源，config 可临时覆盖本次检索设置。
+    # 默认不改写问题。混合检索时每路最多取 12 段，经 RRF 合并后取前 4 段，再按配置决定是否缩减。
+    # 返回实际查询 queries、选中的片段 selected 和对应的向量分数 vector_scores。
     def retrieve(self, question, source_ids=None, config=None):
         config = config or self.config
         if config.context_score_ratio is not None and config.adaptive_gap_delta > 0:
@@ -118,7 +133,7 @@ class RagPipeline:
             expand_queries(question, config.rewrite_modes)
             if config.rewrite_modes else [question]
         )
-        rankings = []
+        rankings = []  # 混合检索会执行下面两个独立的条件分支，每一路贡献一份排名。
         for query in queries:
             if config.retrieval in ("bm25", "hybrid"):
                 rankings.append([
@@ -135,6 +150,9 @@ class RagPipeline:
                      }
                     for hit in vector_hits
                 ])
+        # 默认两路各取 12 段，可能有重复。按片段编号合并后先留最多 12 段，再缩减到 top_k。
+        # [P2] candidates 控制候选池，top_k 控制后续选段。例如两路各取 12 段，按片段 ID 合并后最多保留 12 段，
+        # 再从中选 4 段。两路可能重合，所以不能把两路数量相加当成不同片段数。
         fused = rrf_fuse(rankings, top_k=config.candidates)
         if config.rerank:
             if self.reranker is None:
@@ -143,24 +161,27 @@ class RagPipeline:
         else:
             selected = fused[:config.top_k]
         if config.context_score_ratio is not None and selected:
-            # P6 PR #3 baseline: same ranked candidates as Top4; keep a prefix.
+            # cutoff 是首段得分乘以比例。>= 会保留并列第一，100% 在 3,219 题中仍有 233 题取两段。
             cutoff = selected[0]["rrf_score"] * config.context_score_ratio
             selected = [item for item in selected if item["rrf_score"] >= cutoff]
-        # A BM25-only candidate has no top-12 vector score. Compute its
-        # actual cosine instead of treating a missing score as zero.
+        # 仅由 BM25 召回的片段可能没有向量分数。按编号找回矩阵行，补算真实余弦值，避免把缺失值当成零。
         if config.adaptive_gap_delta > 0:
             if config.retrieval != "hybrid" or config.rewrite_modes or config.rerank or config.top_k != 4:
                 raise ValueError("Calibrated E5 gap requires plain hybrid Top4")
             for item in selected:
+                # 只在 BM25 榜上的段也可能进入融合前四。按 ID 找回矩阵行，补算真实余弦分，避免用缺省 0 拉大分差。
                 idx = self.vector.positions[item["chunk"]["chunk_id"]]
                 item["vector_score"] = float(self.vector.matrix[idx] @ vector)
         vector_scores = [entry.get("vector_score", 0.0) for entry in selected]
         if config.adaptive_gap_delta > 0:
+            # 只接收片段列表和对应分数。*_ 接住其余诊断信息，例如分差和选择原因。
             selected, vector_scores, *_ = select_adaptive_candidates(
                 selected, vector_scores, config.top_k, config.adaptive_gap_delta
             )
         return {"queries": queries, "selected": selected, "vector_scores": vector_scores}
 
+    # 对 question 先检索后生成。source_ids 为可选的来源范围，传 None 时从全库检索。
+    # 返回答案、原始回答、模型看到的上下文、来源及片段编号、查询、相似度和总耗时。
     def answer(self, question, source_ids=None):
         started = time.perf_counter()
         retrieval = self.retrieve(question, source_ids)
@@ -184,6 +205,7 @@ class RagPipeline:
             "latency_seconds": round(time.perf_counter() - started, 3),
         }
 
+    # 无检索对照组只把 question 填入提示词，不读取知识片段。保留同样的输出结构以便统一评分。
     def answer_without_rag(self, question):
         started = time.perf_counter()
         prompt = NO_RAG_PROMPT.format(question=question)

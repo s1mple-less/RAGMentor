@@ -1,12 +1,11 @@
-"""QA engine for RAGMentor P6 demo server.
+"""RAGMentor 问答服务，实时模式和预览模式共用一套接口。
 
-Supports two modes behind one unified interface:
-  1. LiveRagEngine: connects to course/rag/pipeline.py (BM25 + multilingual-e5-small
-     + RRF + optional bge-reranker) and local llama-server (Qwen2.5-3B-Instruct),
-     with real SSE streaming and citation alignment.
-  2. PreviewQaEngine: zero-dependency offline preview over a built-in mini Chinese
-     encyclopedia corpus, allowing instant UI testing/verification before local
-     models and RAGAssets are mounted.
+LiveRagEngine 调用 course/rag/pipeline.py 完成 BM25 和 multilingual-e5-small 检索、
+RRF 融合及可选的 bge-reranker 重排，再调用本地 llama-server 上的 Qwen2.5-3B-Instruct。
+支持 SSE 流式输出和引用高亮。
+
+PreviewQaEngine 使用内置的小型中文百科语料，供未配置模型和 RAGAssets 时离线检查界面。
+预览回答不能用来评估真实模型的效果。
 """
 
 import json
@@ -78,8 +77,9 @@ _STOP_TERMS = {
 }
 
 
+# 在引用正文 text 中查找 source 的连续匹配片段，max_len 限制每次尝试的最大字符数。
 def _longest_matching_spans(source, text, max_len=12):
-    """Find longest substrings (>= 2 chars) of `source` that appear in `text`."""
+    """在 text 中查找与 source 匹配的最长子串，长度至少为两个字符。"""
     found = []
     for tok in _CJK_OR_ALNUM.findall(source or ""):
         if tok in text or tok.casefold() in text.casefold():
@@ -102,12 +102,14 @@ def _longest_matching_spans(source, text, max_len=12):
     return found
 
 
+# 从问题 question 和回答 answer 中找出也出现在引用正文 text 中的词句，供前端定位证据。
 def extract_highlight_terms(question, answer, text):
-    """Extract matched terms in `text` for visual citation alignment."""
+    """提取引用正文中与问题或答案匹配的词句，供前端高亮。"""
     answer_terms = []
     query_terms = []
     seen = set()
 
+    # 把候选词 candidate 去重后加入 bucket，kind 标记匹配类型，limit 限制收集数量。
     def _collect(bucket, candidate, kind, limit):
         if len(bucket) >= limit:
             return
@@ -121,7 +123,7 @@ def extract_highlight_terms(question, answer, text):
             seen.add(key)
             bucket.append({"term": candidate, "kind": kind})
 
-    # Prioritize exact grounded answer spans first
+    # 优先标出答案在原文中完整出现的位置。
     if answer and answer != NO_CONTEXT_ANSWER:
         cleaned_ans = re.sub(r"[。！？!?；;，,《》「」\"'（）()]", " ", answer)
         for seg in cleaned_ans.split():
@@ -129,7 +131,7 @@ def extract_highlight_terms(question, answer, text):
         for span in _longest_matching_spans(answer, text):
             _collect(answer_terms, span, "answer", 6)
 
-    # Then add matching question keywords without letting answer sub-spans crowd them out
+    # 再补充问题关键词，避免答案的短子串占满高亮名额。
     for span in _longest_matching_spans(question, text):
         _collect(query_terms, span, "query", 6)
 
@@ -138,8 +140,11 @@ def extract_highlight_terms(question, answer, text):
     return answer_terms + query_terms
 
 
+# 从排序好的 candidates 中保留首段，再保留得分达到首段 score_ratio 倍的连续片段，总数不超过 max_k。
+# 0.72 保留原演示设置。0.98 和 1.0 的测试见 compare_test_ratios.py，1.0 也会保留并列第一。
+# hybrid_adaptive 走另一条分支，使用第一与第四段的余弦分差。
 def select_adaptive_chunks(candidates, max_k=4, score_ratio=0.72):
-    """Adaptive context selection: keep top-1, add up to max_k if score stays close."""
+    """保留第一段，再按与首段的分数比例补充候选，最多保留 max_k 段。"""
     if not candidates:
         return []
     top = candidates[0]
@@ -156,6 +161,7 @@ def select_adaptive_chunks(candidates, max_k=4, score_ratio=0.72):
     return selected
 
 
+# 把序号 index、原片段 chunk 和检索得分 score 整理为引用卡片数据。question 和 answer 用于定位高亮文字。
 def _format_citation(index, chunk, score, question, answer):
     text = chunk.get("text", "")
     return {
@@ -170,8 +176,10 @@ def _format_citation(index, chunk, score, question, answer):
 
 
 class LiveRagEngine:
-    """Real RAG engine powered by course/rag/pipeline.py + local llama-server."""
+    """通过课程检索流程和本地 llama-server 实时回答问题。"""
 
+    # knowledge_dir 为知识库，embedder_dir 为 E5 模型，reranker_dir 为可选重排模型，index_dir 保存文档向量缓存。
+    # llm_url 和 model 指向本地模型接口及模型名。max_tokens 控制最长输出，temperature 控制采样随机性。
     def __init__(
         self,
         knowledge_dir,
@@ -186,6 +194,7 @@ class LiveRagEngine:
         from rag.pipeline import PipelineConfig, RagPipeline
 
         self.llm_url = llm_url
+        # 只读取在 1,023 道验证题上锁定的阈值。演示时选择 hybrid_adaptive 才会应用它。
         policy = COURSE_DIR / "p3/results/policy.json"
         self.delta = json.loads(policy.read_text("utf-8"))["chosen_gap_delta"]
         self.model = model
@@ -203,6 +212,7 @@ class LiveRagEngine:
         self._doc_count = len({c["source_id"] for c in self.pipeline.chunks})
         self._chunk_count = len(self.pipeline.chunks)
 
+    # 探测生成服务是否可访问，供状态页面提示模型是否就绪。
     def _check_llm_reachable(self):
         base = self.llm_url.split("/v1/")[0].rstrip("/")
         for probe in (base + "/health", base + "/v1/models"):
@@ -216,6 +226,7 @@ class LiveRagEngine:
                 continue
         return False
 
+    # 向前端返回实时引擎状态、模型信息及知识库规模。
     def status(self):
         return {
             "mode": "live",
@@ -229,6 +240,7 @@ class LiveRagEngine:
             "strategies": STRATEGIES,
         }
 
+    # 读取供演示界面一键提问的示例问题。
     def sample_questions(self):
         return [
             "《战国无双3》主打哪两大游戏模式？",
@@ -237,6 +249,8 @@ class LiveRagEngine:
             "什么是混合检索中的 RRF 融合算法？",
         ]
 
+    # 根据 strategy 为 question 选择证据。no_rag 跳过检索，hybrid_top1 只取首段。
+    # 只有 hybrid_adaptive 将已校准的分差阈值传入检索流程，其他策略传 0 关闭分差判断。
     def _retrieve_for_strategy(self, question, strategy):
         if strategy == "no_rag":
             return {"queries": [question], "selected": []}
@@ -252,6 +266,9 @@ class LiveRagEngine:
             selected = candidates[:4]
         return {"queries": retrieval["queries"], "selected": selected}
 
+    # 按 strategy 选择提示词模板。将 selected 的来源编号与正文拼成上下文，再填入原问题 question。
+    # [P6] 对照组只把问题交给模板。检索组按选段顺序拼接“[来源ID] 正文”，再填入问题。
+    # 模型读到的是可引用的文字，向量和排名分数留在检索端。无命中时显式标记，方便区分证据不足与关闭检索。
     def _build_prompt(self, question, strategy, selected):
         if strategy == "no_rag":
             return NO_RAG_PROMPT.format(question=question)
@@ -264,6 +281,7 @@ class LiveRagEngine:
             question=question,
         )
 
+    # 向本地生成接口发送完整提示词 prompt，timeout 为请求超时秒数。等待完整回答后返回。
     def _call_llm(self, prompt, timeout=120):
         payload = {
             "model": self.model,
@@ -281,6 +299,11 @@ class LiveRagEngine:
             data = json.loads(resp.read().decode("utf-8"))
         return data["choices"][0]["message"]["content"].strip()
 
+    # 按流式协议发送 prompt，timeout 限制网络等待时间。逐个产出模型新增的文本片段。
+    # [P6] Transformer 在本地模型服务中执行。这里发请求并读取结果，下面的循环只处理传输。
+    # 单头注意力可写成 softmax(QKᵀ/√d + M)V。Q 与 K 比较相关性，d 是键的维度，缩放避免分数过大。
+    # 因果掩码 M 屏蔽未来位置，权重对可见位置的 V 加权求和。这里比较的是词元，检索时比较的是文档片段。
+    # 模型用已有前缀预测下一词元，再把它接回前缀继续预测，直到遇到停止条件或达到生成上限。
     def _stream_llm(self, prompt, timeout=120):
         payload = {
             "model": self.model,
@@ -312,6 +335,7 @@ class LiveRagEngine:
                 if token:
                     yield token
 
+    # 同步处理原问题 question。strategy 决定检索方式，最终返回完整回答、引用及耗时。
     def ask(self, question, strategy="hybrid_top1"):
         if strategy not in STRATEGY_MAP:
             raise ValueError("Unsupported strategy: " + str(strategy))
@@ -339,6 +363,7 @@ class LiveRagEngine:
             "latency_seconds": round(time.perf_counter() - started, 3),
         }
 
+    # 流式处理 question。按 strategy 检索后先发送引用，再逐步发送回答，最后补充完整结果。
     def ask_stream(self, question, strategy="hybrid_top1"):
         if strategy not in STRATEGY_MAP:
             raise ValueError("Unsupported strategy: " + str(strategy))
@@ -363,6 +388,8 @@ class LiveRagEngine:
         }
         prompt = self._build_prompt(question, strategy, retrieval["selected"])
         pieces = []
+        # [P6] 引用已先发给页面。每收到一段新增文字就累积并转发，最后用完整答案重新标注引用。
+        # 变量名叫 token，但网络事件中的文字可能包含多个词元，事件数不能直接当作生成词元数。
         for token in self._stream_llm(prompt):
             pieces.append(token)
             yield "token", {"text": token}
@@ -387,6 +414,7 @@ class LiveRagEngine:
             "latency_seconds": round(time.perf_counter() - started, 3),
         }
 
+    # 对同一个 question 分别运行无检索组与 rag_strategy 指定的检索组，便于并排比较。
     def compare(self, question, rag_strategy="hybrid_top1"):
         if rag_strategy == "no_rag":
             rag_strategy = "hybrid_top1"
@@ -395,7 +423,7 @@ class LiveRagEngine:
         return {"question": question, "no_rag": no_rag, "rag": rag}
 
 
-# Built-in offline preview corpus (zero external dependencies; clearly badged in UI)
+# 离线预览使用内置语料，无需外部依赖。界面会标出预览模式。
 _PREVIEW_DOCS = [
     {
         "source_id": "demo_sw3",
@@ -459,6 +487,7 @@ _PREVIEW_DOCS = [
 ]
 
 
+# 清理 text，收集相邻的二字、三字片段及英文数字串，供预览模式计算文字重合。
 def _char_ngrams(text):
     cleaned = re.sub(r"[^\u4e00-\u9fffA-Za-z0-9]", "", (text or "").casefold())
     grams = set()
@@ -471,11 +500,13 @@ def _char_ngrams(text):
 
 
 class PreviewQaEngine:
-    """Zero-dependency preview engine for local UI development and CI verification."""
+    """供本地界面开发和持续集成检查使用的离线预览引擎。"""
 
+    # docs 可传入预览文档。该引擎只使用本地示例，方便未加载真实模型时测试页面。
     def __init__(self, docs=None):
         self.docs = list(docs or _PREVIEW_DOCS)
 
+    # 返回预览模式标识及示例语料信息，避免把预览结果当作真实推理。
     def status(self):
         return {
             "mode": "preview",
@@ -489,6 +520,7 @@ class PreviewQaEngine:
             "strategies": STRATEGIES,
         }
 
+    # 返回离线示例语料对应的可选提问。
     def sample_questions(self):
         return [
             "《战国无双3》主打哪两大游戏模式？",
@@ -498,6 +530,7 @@ class PreviewQaEngine:
             "CMRC2018 采用什么开源许可协议？",
         ]
 
+    # 按 question 与预览文档的字符重合程度排序，最多返回 top_k 段，标题匹配也会加分。
     def _search(self, question, top_k=4):
         q_grams = _char_ngrams(question)
         scored = []
@@ -507,17 +540,18 @@ class PreviewQaEngine:
             if overlap == 0:
                 continue
             score = overlap / (len(q_grams) + 2.0)
-            # Small boost for title overlap
+            # 标题与问题有重合时略微提高分数。
             title_overlap = len(q_grams & _char_ngrams(doc["title"]))
             score += 0.15 * title_overlap
             scored.append({"chunk": doc, "score": round(score, 4)})
         scored.sort(key=lambda item: item["score"], reverse=True)
         return scored[:top_k]
 
+    # 结合 question、策略 strategy 和选中片段 selected 生成演示文字，不调用真实大模型。
     def _synthesize_answer(self, question, strategy, selected):
         q_lower = question.casefold()
         if strategy == "no_rag":
-            # Look for matching built-in no-rag contrast hint to illustrate hallucination/refusal
+            # 查找内置的无检索对照示例，展示回答错误或拒答的情况。
             for doc in self.docs:
                 for keywords, _rag_ans, no_rag_ans in doc.get("qa_hints", []):
                     if any(k.casefold() in q_lower for k in keywords) and len(
@@ -534,7 +568,7 @@ class PreviewQaEngine:
             if any(k.casefold() in q_lower for k in keywords):
                 return rag_ans
 
-        # Fallback: pick the most overlapping sentence from top retrieved passage
+        # 没有匹配示例时，从排名第一的片段中选取与问题重合最多的句子。
         sentences = [s.strip() for s in re.split(r"(?<=[。！？!?])", top_doc["text"]) if s.strip()]
         q_grams = _char_ngrams(question)
         best_sentence = max(
@@ -544,6 +578,7 @@ class PreviewQaEngine:
         )
         return best_sentence
 
+    # 根据 strategy 为 question 匹配内置语料，组织成与实时接口相似的候选结构。
     def _retrieve_for_strategy(self, question, strategy):
         if strategy == "no_rag":
             return []
@@ -554,6 +589,7 @@ class PreviewQaEngine:
             return select_adaptive_chunks(hits, max_k=4, score_ratio=0.55)
         return hits[:4]
 
+    # 按 strategy 对 question 生成一次离线示例回答及引用。
     def ask(self, question, strategy="hybrid_top1"):
         if strategy not in STRATEGY_MAP:
             raise ValueError("Unsupported strategy: " + str(strategy))
@@ -574,6 +610,7 @@ class PreviewQaEngine:
             "latency_seconds": round(time.perf_counter() - started, 3),
         }
 
+    # 把 question 在 strategy 下的预览结果分段发送，供界面测试流式显示。
     def ask_stream(self, question, strategy="hybrid_top1"):
         result = self.ask(question, strategy=strategy)
         yield "citations", {
@@ -589,6 +626,7 @@ class PreviewQaEngine:
             yield "token", {"text": answer[i:i + step]}
         yield "done", result
 
+    # 用相同 question 对照无检索示例和 rag_strategy 选定的预览结果。
     def compare(self, question, rag_strategy="hybrid_top1"):
         if rag_strategy == "no_rag":
             rag_strategy = "hybrid_top1"
@@ -599,6 +637,8 @@ class PreviewQaEngine:
         }
 
 
+# assets_dir 提供默认资源根目录，可用 knowledge_dir、embedder_dir、reranker_dir 单独指定知识库和两个模型的位置。
+# llm_url 是生成接口，model 是请求中的模型名。force_demo 为真时直接使用离线预览。
 def build_qa_engine(
     assets_dir=None,
     knowledge_dir=None,
@@ -608,7 +648,7 @@ def build_qa_engine(
     model="qwen2.5-3b",
     force_demo=False,
 ):
-    """Auto-detect local RAGAssets for LiveRagEngine; fall back cleanly to PreviewQaEngine."""
+    """检测本地 RAGAssets 以启动实时引擎，资源不足时可回退到预览引擎。"""
     if force_demo:
         return PreviewQaEngine()
 
