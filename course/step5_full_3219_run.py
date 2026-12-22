@@ -40,6 +40,8 @@ def main():
     pipeline_module.LLM_URL = f"http://127.0.0.1:{args.model_port}/v1/chat/completions"
     args.score_only = False
     policy = json.loads(args.policy.read_text("utf-8"))
+    # [P1] 全量生成沿用已锁定的阈值。固定 Top1、固定 Top4 与自适应策略共用题源和知识库，逐题真正生成。
+    # 最终分母看筛选后的 questions 数量，并核实预测是否齐全，尤其要留意 include_smoke 和自定义题集。
     delta = policy["chosen_gap_delta"]
     configs = {TOP1: PipelineConfig(top_k=1), TOP4: PipelineConfig(top_k=4),
                "hybrid_adaptive": PipelineConfig(top_k=4, adaptive_gap_delta=delta)}

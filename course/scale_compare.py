@@ -47,6 +47,8 @@ def regressions(baseline_dir, scaled_dir, gold):
     lost = []
     for question_id, target in gold.items():
         gold_sources = set(target["source_ids"])
+        # [P3] 扩库对照固定题号和检索配置，只改变文章范围。用同一题的两个布尔值判断得失。
+        # 原库命中而扩库未命中说明目标来源掉出了前四，不能据此断言模型答错。
         base_hit = bool(set(base.get(question_id, {}).get("retrieved_source_ids", [])[:4]) & gold_sources)
         scaled_hit = bool(set(scaled.get(question_id, {}).get("retrieved_source_ids", [])[:4]) & gold_sources)
         if base_hit and not scaled_hit:

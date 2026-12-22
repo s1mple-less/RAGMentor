@@ -35,6 +35,8 @@ class E5Embedder:
     def embed(self, texts, prefix=PASSAGE_PREFIX, batch_size=8, max_length=512):
         vectors = []
         for start in range(0, len(texts), batch_size):
+            # [P3] 入库时在每段前加 passage 前缀。batch_size 限制一次送几段，max_length 限制每段的词元数。
+            # 切块按字符计数，分词后长度可能改变，前缀和特殊词元也占位置。
             batch = [prefix + text for text in texts[start:start + batch_size]]
             self.tokenizer.enable_truncation(max_length=max_length)
             rows = self.tokenizer.encode_batch(batch)
@@ -48,9 +50,11 @@ class E5Embedder:
                 if name in self.input_names and name in encoded
             }
             output = self.session.run(None, feed)[0]
+            # [P3] 掩码 [1,1,1,0,0] 表示每个维度只平均前三个位置。同批有长文本时，短文本补齐的零不会拉低平均值。
             mask = encoded["attention_mask"][..., None].astype(np.float32)
             pooled = (output * mask).sum(axis=1) / np.clip(mask.sum(axis=1), 1e-9, None)
             norms = np.linalg.norm(pooled, axis=1, keepdims=True)
+            # 例如 (3,4) 除以模长 5 变成 (0.6,0.8)，方向不变。零向量把分母换成 1 后仍为零。
             norms[norms == 0] = 1.0
             vectors.append(pooled / norms)
         if not vectors:
@@ -66,6 +70,7 @@ class E5Embedder:
             with path.open("rb") as f:
                 for data in iter(lambda: f.read(1024 * 1024), b""):
                     h.update(data)
+        # [P3] 分隔符区分 ["甲乙","丙"] 和 ["甲","乙丙"]。即使形状相同，交换两段也要换缓存键，防止原文与行号错位。
         for text in texts:
             h.update(text.encode("utf-8") + b"\0")
         dest = cache_dir / (h.hexdigest() + ".npy")
@@ -84,4 +89,5 @@ class E5Embedder:
         return result
 
     def embed_query(self, text):
+        # [P2] 文档已离线编码，新问题只走一次 E5。改用 query 前缀，共用同一个向量空间和归一化步骤。
         return self.embed([text], prefix=QUERY_PREFIX)[0]

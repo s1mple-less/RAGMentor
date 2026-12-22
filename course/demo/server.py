@@ -342,6 +342,7 @@ class DemoRequestHandler(BaseHTTPRequestHandler):
             for event_name, event_data in self.app.qa_engine.ask_stream(
                 question, strategy=strategy
             ):
+                # [P6] SSE 用空行结束一个事件。每帧写完立即刷新，让浏览器能在整段答案完成前显示增量。
                 frame = (
                     f"event: {event_name}\n"
                     f"data: {json.dumps(event_data, ensure_ascii=False)}\n\n"

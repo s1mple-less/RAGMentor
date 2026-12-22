@@ -26,6 +26,8 @@ class BM25Index:
         self.chunks = chunks
         self.k1 = k1
         self.b = b
+        # [P2] 假设全库只有甲乙两段含“杭州”，分别出现三次和一次。各段词频是 3 和 1，全库 df 是 2。
+        # 建库时保存这些统计量，提问时只需分词问题，再遍历已有词表。
         self.term_freqs = [Counter(tokenize(chunk["text"])) for chunk in chunks]
         self.lengths = [sum(freq.values()) for freq in self.term_freqs]
         self.avgdl = (sum(self.lengths) / len(self.lengths)) if self.lengths else 0.0
@@ -41,11 +43,14 @@ class BM25Index:
             if source_ids is not None and self.chunks[index]["source_id"] not in source_ids:
                 continue
             score = 0.0
+            # [P2] b 控制长度惩罚。平均长度时 norm=k1，长段的 norm 更大，相同词频得分更低。
+            # 以平均段长和 k1=1.5 为例，出现 1 次贡献 1 倍 IDF，出现 3 次约 1.67 倍，收益逐渐变小。
             norm = self.k1 * (1 - self.b + self.b * self.lengths[index] / (self.avgdl or 1.0))
             for term in terms:
                 tf = freq.get(term, 0)
                 if not tf:
                     continue
+                # df 越小，词越少见，IDF 越大。没有共同词的片段得零分，不会入榜。
                 idf = math.log(1 + (self.n - self.df[term] + 0.5) / (self.df[term] + 0.5))
                 score += idf * tf * (self.k1 + 1) / (tf + norm)
             if score > 0:

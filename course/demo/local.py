@@ -46,6 +46,8 @@ def main():
         return
     process = server = None
     try:
+        # [P6] 现场推理要带 --live。先启动本地模型并等待就绪，再检查问答服务能否连接。
+        # 默认演示模式可以验证页面交互，但它的回答不能当作现场 Qwen 推理结果。
         if args.live:
             exe = assets / "runtime/llama-server/llama-server.exe"
             model = assets / "models/gguf/qwen2.5-3b-instruct-q4_k_m.gguf"

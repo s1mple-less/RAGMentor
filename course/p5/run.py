@@ -41,6 +41,10 @@ def load_official(checkout):
 
 def score(refs, answer, official):
     return {
+        # [P5] 实例见 p5/results/predictions.jsonl 的 DEV_107_QUERY_0。参考“田径”，预测“田径运动员”。
+        # 命中 2 字，P=2/5、R=2/2，所以 F1=4/7≈0.5714，EM=0。多出的“运动员”影响精确率。
+        # [P5] 保持预测和参考答案一致，只换评分器。项目用字符计数，调换字序也可能得到满分 F1。
+        # 官方实现会单独处理分词与连续匹配，所以把原始字符串交给它，避免提前套用项目的清洗规则。
         "project_em": int(any(normalize(answer) == normalize(ref) for ref in refs)),
         "project_f1": max(character_f1(answer, ref) for ref in refs),
         "official_em": official.calc_em_score(refs, answer),
@@ -51,6 +55,8 @@ def score(refs, answer, official):
 def verdict(answer, group):
     if not normalize(answer):
         return "empty"
+    # [P5] 库外题期待拒答，库内题检查是否误拒。空输出单独记录。这里要求规范化后匹配固定拒答语，
+    # 换一种措辞可能识别不到。库内的 answered 只说明给了回答，正确性还要另算。
     refused = normalize(answer) == normalize(NO_CONTEXT_ANSWER)
     if group == "out":
         return "correct_refusal" if refused else "unsupported_answer"
@@ -77,6 +83,8 @@ def investigate(inside, by_id, official, config):
     for question_id in CASE_IDS:
         row = indexed[question_id]
         selected = [by_id[key] for key in row["retrieved_chunk_ids"]]
+        # [P5] 对同一问题换入含参考答案的正确来源片段再问一次。若答对，优先检查原来是否漏检或夹杂干扰段。
+        # 若仍错，再检查生成和评分。这个诊断使用了标准答案来找证据，不能当作系统正常检索的成绩。
         evidence = next(
             chunk for chunk in by_id.values()
             if chunk["source_id"] in row["source_ids"] and any(
