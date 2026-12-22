@@ -6,7 +6,10 @@
 
 ## 小组共享资料
 
-[全组实验对比表（Excel，白底黑字）](course/shared/RAGMentor实验对比-白底黑字.xlsx)
+- [答辩顺序、代码入口与开发分工](course/shared/TEAM_TASKS.md)
+- [全组实验对比表（Excel，白底黑字）](course/shared/RAGMentor实验对比-白底黑字.xlsx)
+- [数据卡](course/analysis/data_card.md) · [统计图](course/analysis/figures/) · [扩库对比](course/analysis/scale_comparison.md)
+- [报告章节](course/report/chapters/) · [现场演示与部署](course/DEPLOY.md)
 
 ## 课程验收入口
 
@@ -210,4 +213,4 @@ $full = @('--assets-dir', $assets, '--run-name', 'p1-full3219', '--knowledge', '
 
 - 本项目为课程作业，使用 AI 编程助手辅助开发（环境搭建、数据处理与实验代码），全部实验结果为本机真实运行产物，逐题记录可复查。
 - 测试集为 CMRC2018 公开 dev 集（本项目冻结口径），非官方隐藏 test。
-- 团队分工见 [course/TEAM_TASKS.md](course/TEAM_TASKS.md)。
+- 团队分工见 [小组分工表](course/shared/TEAM_TASKS.md)。

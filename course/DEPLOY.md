@@ -110,7 +110,7 @@ python course\start.py --component model
 
 ## 4. 公开部署方案（给老师直接打开的地址）
 
-> 提醒：按 [`TEAM_TASKS.md`](TEAM_TASKS.md) 约定，公开部署前请先与全组确认所选域名与保活安排。
+> 提醒：按 [`TEAM_TASKS.md`](shared/TEAM_TASKS.md) 约定，公开部署前请先与全组确认所选域名与保活安排。
 
 ### 推荐方案：Cloudflare Tunnel（免费 HTTPS，无需公网 IP，直接复用本地 GPU）
 
