@@ -1,3 +1,5 @@
+# [P3] 通过本地 AnythingLLM 接口将 CMRC 文档导入指定工作区，保存导入进度，便于中断后继续。
+
 import argparse
 import hashlib
 import json
@@ -9,6 +11,7 @@ import urllib.request
 BASE_URL = "http://127.0.0.1:3001/api"
 
 
+# 读取本地 CMRC 知识文档，将正文资料导入命令行指定的工作区。
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--assets-dir", type=Path)
@@ -18,6 +21,7 @@ def main():
     data_dir = assets / "data" / "cmrc2018"
     manifest = json.loads((data_dir / "manifest.json").read_text(encoding="utf-8"))
     api_key = (assets / "runtime" / "course-api-key.txt").read_text(encoding="utf-8").strip()
+    # 导入状态和工作区绑定，避免把另一个工作区已完成的文档误判为本次也已完成。
     state_path = assets / "runtime" / "cmrc-smoke-import.json"
     state = json.loads(state_path.read_text(encoding="utf-8")) if state_path.exists() else {
         "workspace": args.workspace, "documents": {}
@@ -25,6 +29,7 @@ def main():
     if state["workspace"] != args.workspace:
         raise RuntimeError("The saved import belongs to another workspace")
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    # 这里仅读取小库的文件映射。完整知识库的本地检索由课程管线直接读取文本目录。
     entries = [(source_id, item) for source_id, item in manifest["file_mapping"].items() if "smoke" in item]
     for index, (source_id, item) in enumerate(entries, 1):
         file_path = data_dir / item["smoke"]

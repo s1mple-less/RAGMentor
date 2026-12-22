@@ -1,4 +1,4 @@
-"""Start the read-only local demo, optionally with its own loopback llama-server."""
+"""[P6] 启动仅本机可访问的问答站点。默认预览，--live 启动独立的本地模型服务，--stop 请求关闭指定端口上的演示。"""
 import argparse
 import json
 from pathlib import Path
@@ -12,6 +12,7 @@ from server import create_server
 ROOT = Path(__file__).resolve().parents[3]
 
 
+# 等待子进程 process 在本机 port 端口提供模型服务，启动失败时及时退出等待。
 def wait_model(process, port):
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
     for _ in range(120):
@@ -27,6 +28,7 @@ def wait_model(process, port):
     raise TimeoutError("llama-server is not ready")
 
 
+# 解析本地演示参数，按需启动模型服务，再启动问答界面并管理子进程。
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--live", action="store_true", help="Start a private Qwen process")
@@ -54,6 +56,7 @@ def main():
             if not exe.is_file() or not model.is_file():
                 parser.error("Missing llama-server or Qwen GGUF. See course/p6/DEPLOY.md")
             with socket.socket() as probe:
+                # 先探测模型端口是否空闲。问答网页的 port 与模型接口的 model_port 分开，两个进程分别监听。
                 probe.bind(("127.0.0.1", args.model_port))
             log = assets / "runtime/logs/demo-model.log"
             log.parent.mkdir(parents=True, exist_ok=True)
@@ -73,6 +76,7 @@ def main():
             raise RuntimeError("Real retrieval unavailable. Check E5, Python packages and knowledge files.")
         print(status["mode_label"], f"http://127.0.0.1:{server.server_port}", flush=True)
         marker.parent.mkdir(parents=True, exist_ok=True)
+        # 标记文件存在时持续处理请求。停止命令移除标记，循环退出后由 finally 关闭本次启动的服务。
         marker.touch()
         server.timeout = 1
         try:

@@ -1,3 +1,4 @@
+/* [P6] 控制问答、原文引用和实验图表的排版。开头的全局变量统一设置配色和间距等样式。 */
 :root {
   --bg: #f5f7fb;
   --surface: #ffffff;
@@ -53,7 +54,7 @@ code {
   display: none !important;
 }
 
-/* Top Navigation Bar */
+/* 顶部导航栏 */
 .topbar {
   background: var(--surface);
   border-bottom: 1px solid var(--border);
@@ -142,7 +143,7 @@ code {
   flex-wrap: wrap;
 }
 
-/* Pills & Badges */
+/* 状态标签与徽标 */
 .pill {
   display: inline-flex;
   align-items: center;
@@ -185,7 +186,7 @@ code {
   color: var(--indigo);
 }
 
-/* Main Container */
+/* 主内容区 */
 .container {
   max-width: 1240px;
   width: 100%;
@@ -202,7 +203,7 @@ code {
   display: block;
 }
 
-/* Banners */
+/* 提示横幅 */
 .banner {
   padding: 12px 16px;
   border-radius: var(--radius-sm);
@@ -223,7 +224,7 @@ code {
   color: #991b1b;
 }
 
-/* Cards */
+/* 信息卡片 */
 .card {
   background: var(--surface);
   border: 1px solid var(--border);
@@ -270,7 +271,7 @@ code {
   color: var(--text-muted);
 }
 
-/* Composer */
+/* 问题输入区 */
 .composer-card {
   margin-bottom: 16px;
 }
@@ -445,7 +446,7 @@ code {
   background: var(--primary-soft);
 }
 
-/* QA Results */
+/* 问答结果 */
 .qa-grid {
   display: grid;
   grid-template-columns: 1fr 1.15fr;
@@ -522,7 +523,7 @@ code {
   color: var(--text-muted);
 }
 
-/* Citations & Highlights */
+/* 原文引用与关键词高亮 */
 .citations-list {
   display: flex;
   flex-direction: column;
@@ -629,7 +630,7 @@ mark.hl-query {
   border: 1px dashed var(--border-strong);
 }
 
-/* Dashboard */
+/* 实验看板 */
 .run-bar-card {
   margin-bottom: 16px;
 }
@@ -719,7 +720,7 @@ mark.hl-query {
   color: var(--text-secondary);
 }
 
-/* Charts */
+/* 对比图表 */
 .charts-grid {
   display: grid;
   grid-template-columns: 1.25fr 1fr;
@@ -772,7 +773,7 @@ mark.hl-query {
   background: #f59e0b;
 }
 
-/* Metrics Table */
+/* 指标表格 */
 .table-card {
   margin-bottom: 16px;
 }
@@ -823,7 +824,7 @@ mark.hl-query {
   color: var(--emerald);
 }
 
-/* Case Inspector */
+/* 逐题查看区 */
 .case-controls {
   display: flex;
   gap: 10px;
@@ -933,7 +934,7 @@ mark.hl-query {
   margin-top: 14px;
 }
 
-/* Footer & Toast */
+/* 页脚与临时提示 */
 .footer {
   border-top: 1px solid var(--border);
   background: var(--surface);

@@ -1,4 +1,4 @@
-"""Optional fresh generation for P3. Default: all held-out questions only."""
+"""[P1] 读取已校准的分差策略，调用模型重新生成回答。默认排除校准题号，独立验证集方案下保留全部测试题。"""
 import argparse
 import sys
 import json
@@ -13,6 +13,7 @@ from p1.run_experiments import fingerprint, pipeline_sources, run_config, run_lo
 from p1.step3_gap_analysis import DEFAULT_DIR, TOP1, TOP4
 
 
+# 从 gold 排除校准题号 excluded。新策略的验证题与测试题无交集，include_smoke 仅用于兼容旧版划分。
 def split_questions(gold, excluded, include_smoke=False):
     if not gold:
         raise ValueError("Empty question set")
@@ -24,6 +25,7 @@ def split_questions(gold, excluded, include_smoke=False):
     return selected
 
 
+# 读取已锁定的阈值和实验参数，按选段策略实际调用生成模型并保存回答。
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--assets-dir", type=Path, default=ASSETS)
@@ -63,6 +65,7 @@ def main():
                 "model_port": args.model_port, "pipeline": fingerprint(pipeline_sources())}
     pipeline = None
 
+    # 按本次 config 创建问答流程，供批量生成函数调用。
     def factory(config):
         nonlocal pipeline
         if pipeline is None:

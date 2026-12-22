@@ -20,6 +20,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("question_id")
     parser.add_argument("--assets-dir", type=Path, required=True)
+    # 指定的是整批归档所在目录。查看单题时按题号筛选各方案的记录，无需重新让模型生成。
     parser.add_argument("--results", type=Path, default=Path(__file__).with_name("results"))
     args = parser.parse_args()
     data = args.assets_dir / "data" / "cmrc2018"

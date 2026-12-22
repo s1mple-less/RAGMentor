@@ -1,3 +1,4 @@
+// [P6] 问答和实验看板的浏览器端入口。把页面操作转换为本地接口请求，再展示回答、引用、指标和逐题记录。
 (() => {
   "use strict";
 
@@ -39,7 +40,7 @@
     showToast._timer = setTimeout(() => el.classList.add("hidden"), 2400);
   }
 
-  // Highlight matched answer & query terms inside citation text safely (no overlapping tag corruption)
+  // 按引用原文中的位置高亮问题词与答案，避免重叠标记破坏页面结构。
   function renderHighlightedText(rawText, highlights) {
     const text = String(rawText || "");
     if (!Array.isArray(highlights) || highlights.length === 0) {
@@ -62,7 +63,7 @@
     }
     if (spans.length === 0) return escapeHtml(text);
 
-    // Sort by priority desc, length desc, start asc, then pick non-overlapping spans
+    // 先按优先级和长度降序，再按起点升序，依次选取互不重叠的区间。
     spans.sort((a, b) => {
       if (b.priority !== a.priority) return b.priority - a.priority;
       if (b.end - b.start !== a.end - a.start) return b.end - b.start - (a.end - a.start);
@@ -91,7 +92,7 @@
     return out;
   }
 
-  // ==================== TABS ====================
+  // 切换问答与实验看板
   function initTabs() {
     document.querySelectorAll(".tab-btn").forEach((btn) => {
       btn.addEventListener("click", () => {
@@ -111,7 +112,7 @@
     });
   }
 
-  // ==================== HEALTH & SAMPLES ====================
+  // 读取服务状态、可用策略及样例问题
   async function loadHealthAndSamples() {
     try {
       const [healthRes, sampleRes] = await Promise.all([
@@ -184,7 +185,7 @@
     });
   }
 
-  // ==================== QA INTERACTION ====================
+  // 提交问题、接收回答与原文引用
   function renderCitations(containerEl, citations, idPrefix) {
     if (!Array.isArray(citations) || citations.length === 0) {
       containerEl.innerHTML = `<div class="empty-state">本次回答未使用知识库原文（无 RAG 基线或未检索到相关文档）。</div>`;
@@ -308,6 +309,7 @@
     while (true) {
       const { value, done } = await reader.read();
       if (done) break;
+      // 一次网络读取可能只收到半个汉字或半个事件。解码器保留未完整的字节，缓冲区暂存最后一个未结束的事件。
       buffer += decoder.decode(value, { stream: true });
       const parts = buffer.split("\n\n");
       buffer = parts.pop() || "";
@@ -403,7 +405,7 @@
     });
   }
 
-  // ==================== EXPERIMENT DASHBOARD ====================
+  // 加载实验批次并绘制对比图表
   async function refreshProgress() {
     const region = $("job-progress");
     try {
@@ -564,6 +566,7 @@
     `;
   }
 
+  // 把每种配置的耗时和质量放在同一张图中，方便比较相近效果下哪种配置等待更短。
   function renderLatencyScatterChart(configs) {
     const host = $("chart-latency");
     const pts = configs.filter(
@@ -911,7 +914,7 @@
     });
   }
 
-  // ==================== BOOTSTRAP ====================
+  // 绑定页面事件并加载初始数据
   document.addEventListener("DOMContentLoaded", () => {
     initTabs();
     initQaForm();

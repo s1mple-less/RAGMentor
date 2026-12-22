@@ -1,3 +1,5 @@
+# 用小型模拟记录验证校准和测试隔离、选段回放、断点续跑、微调对比和看板读取，防止旧答案混入新策略。
+
 import json
 import sys
 import tempfile
@@ -25,6 +27,7 @@ def prediction(answer, n=1):
 
 class RatioTests(unittest.TestCase):
     def test_inclusive_cutoff_and_ties(self):
+        # 门槛包含等号。比例分别为 72%、98% 和 100% 时，例子中应依次留下四段、三段和两段。
         scores = [1.0, 1.0, .98, .72]
         self.assertEqual([count_kept(scores, r) for r in (.72, .98, 1.)], [4, 3, 2])
         self.assertEqual(count_kept([1., .99, .90, .8], 1.), 1)

@@ -152,6 +152,7 @@ def run_config(name, config, pipeline_factory, questions, out_dir, holdout, args
               "config": config.__dict__ if config else None}
     if config_path.exists():
         previous = json.loads(config_path.read_text(encoding="utf-8"))
+        # 同一方案目录只能续跑同一配置。切块、候选数、提示词之外的检索开关等设置变化时应另开批次。
         if previous["signature"] != signature:
             raise RuntimeError("Config changed for existing run: " + name)
     elif args.score_only:
@@ -297,6 +298,7 @@ def main(argv=None):
                 holdout_summary[name] = holdout_metrics
         write_json(out_dir / "summary.json", summary)
         write_comparison(out_dir / "comparison.csv", summary)
+        # 另存排除指定题号后的指标，保留完整题集的汇总，方便核对两张表各自的分母。
         if holdout_summary:
             write_json(out_dir / "holdout.json", {"excluded_question_ids": sorted(excluded)})
             write_comparison(out_dir / "comparison_holdout.csv", holdout_summary)

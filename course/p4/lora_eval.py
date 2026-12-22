@@ -1,4 +1,4 @@
-"""Paired Base/LoRA comparison on P1 retrieval, never on training examples."""
+"""[P4] 用同一批未参与训练的问题和同一份检索材料，依次生成基座与加载 LoRA 后的回答，交给 P1 配对评分。"""
 import argparse
 import json
 import sys
@@ -10,6 +10,7 @@ from p1.lora_comparison import compare, export_dashboard
 from p1.replay import ASSETS, records, digest
 
 
+# 从 assets 还原 strategy 对应的检索上下文，排除与训练题号或来源重合的样本，返回固定的 50 道配对题。
 def prepare(assets, strategy):
     gold, smoke, _, groups = records(assets, (strategy,))
     training = load_records(assets / "data/cmrc2018/eval/train_sft.jsonl")
@@ -45,6 +46,7 @@ def generate(rows, model_dir, adapter, output):
                                bnb_4bit_use_double_quant=True, bnb_4bit_compute_dtype=torch.bfloat16)
     model = AutoModelForCausalLM.from_pretrained(model_dir, local_files_only=True,
              quantization_config=quant, device_map={"": 0}, torch_dtype=torch.bfloat16)
+    # 先把同一批问题和证据编码一次，基座与适配器两轮复用完全相同的输入，隔离检索造成的差异。
     prompts = []
     for r in rows:
         text = GENERATION_PROMPT.format(**r)
@@ -61,8 +63,10 @@ def generate(rows, model_dir, adapter, output):
         with torch.inference_mode(), path.open("w", encoding="utf-8") as f:
             for r, inputs in zip(rows, prompts):
                 ids = inputs.to(model.device)
+                # 禁用随机采样，最多生成 64 个新词元，减少抽样随机性对两组比较的影响。
                 seq = model.generate(**ids, do_sample=False, max_new_tokens=64,
                                      pad_token_id=tokenizer.eos_token_id)
+                # 输出序列也包含输入提示词。跳过输入长度后再解码，避免把问题和证据一起送去评分。
                 answer = tokenizer.decode(seq[0, ids.input_ids.shape[1]:], skip_special_tokens=True)
                 pred = {"question_id": r["question_id"], "answer": answer.strip(),
                         "context_sha256": r["context_sha256"],
@@ -71,6 +75,7 @@ def generate(rows, model_dir, adapter, output):
                 f.flush()
 
 
+# 组织同题对照实验，按参数生成或读取两组预测，并导出配对评测结果。
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--assets-dir", type=Path, default=ASSETS)
@@ -97,6 +102,7 @@ def main():
     print("Verified", len(rows), "held-out retrieval contexts:", inputs)
     if args.prepare_only:
         return
+    # 只复评分时直接读取历史预测文件，省去加载权重与重新生成的成本。
     if not args.score_only:
         for path in (base / "config.json", adapter / "adapter_config.json", adapter / "adapter_model.safetensors"):
             if not path.is_file():

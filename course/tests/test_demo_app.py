@@ -1,3 +1,5 @@
+# 用隔离的临时实验目录和本地服务测试页面接口、请求限流、流式消息、对比模式与错误响应。
+
 import json
 from pathlib import Path
 import sys
@@ -20,6 +22,7 @@ from p6.server import create_server
 
 
 class RateLimitTests(unittest.TestCase):
+    # 模拟时间推进，检查滑动窗口达到上限时拒绝请求，过期后恢复。
     def test_sliding_window_blocks_and_recovers(self):
         now = [100.0]
         limiter = SlidingWindowRateLimiter(max_requests=2, window_seconds=10.0, clock=lambda: now[0])
@@ -34,15 +37,16 @@ class RateLimitTests(unittest.TestCase):
         self.assertFalse(ok3)
         self.assertGreaterEqual(meta3["retry_after_seconds"], 1.0)
 
-        # Different IP is independent
+        # 另一地址有独立的请求额度。
         ok_other, _ = limiter.allow("5.6.7.8")
         self.assertTrue(ok_other)
 
-        # Advance past window
+        # 将模拟时钟推进到窗口之外，验证额度恢复。
         now[0] += 11.0
         ok4, _ = limiter.allow("1.2.3.4")
         self.assertTrue(ok4)
 
+    # 验证并发名额用尽和释放后的获取行为。
     def test_concurrency_guard(self):
         guard = ConcurrencyGuard(max_concurrent=1, acquire_timeout=0.05)
         self.assertTrue(guard.acquire())
@@ -53,6 +57,7 @@ class RateLimitTests(unittest.TestCase):
 
 
 class QaEngineTests(unittest.TestCase):
+    # 检查分数比例筛选是否保留首段，并在后续片段分数过低时停止。
     def test_adaptive_context_selection_respects_score_ratio(self):
         candidates = [
             {"chunk": {"chunk_id": "a#0"}, "rrf_score": 1.0},
@@ -62,12 +67,14 @@ class QaEngineTests(unittest.TestCase):
         selected = select_adaptive_chunks(candidates, max_k=4, score_ratio=0.72)
         self.assertEqual([s["chunk"]["chunk_id"] for s in selected], ["a#0", "b#0"])
 
+    # 检查引用高亮优先保留答案原文，再补充问题关键词。
     def test_highlight_extraction_prioritizes_answer_spans(self):
         text = "罗店镇位于浙江省金华市婺城区北部，以花卉苗木著称。"
         terms = extract_highlight_terms("罗店镇在哪个区？", "金华市婺城区", text)
         self.assertTrue(any(t["kind"] == "answer" and "金华市婺城区" in t["term"] for t in terms))
         self.assertTrue(any(t["kind"] == "query" and "罗店镇" in t["term"] for t in terms))
 
+    # 验证预览引擎的单次回答、对照回答和流式事件。
     def test_preview_engine_ask_compare_and_stream(self):
         engine = PreviewQaEngine()
         res = engine.ask("《战国无双3》主打哪两大游戏模式？", strategy="hybrid_top1")
@@ -89,6 +96,7 @@ class QaEngineTests(unittest.TestCase):
 
 
 class ExperimentRepositoryTests(unittest.TestCase):
+    # 检查真实实验排在示例之前，逐题记录能按条件筛选。
     def test_loads_real_run_ahead_of_sample_and_filters_cases(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -137,7 +145,7 @@ class ExperimentRepositoryTests(unittest.TestCase):
 
             repo = ExperimentRepository(search_dirs=[root], gold_files=[gold_path], include_sample=True)
             runs = repo.list_runs()
-            # Real run must appear first before built-in sample
+            # 真实批次应排在预置样例之前。
             self.assertEqual(runs[0]["run_name"], "full3219-v1")
             self.assertFalse(runs[0]["is_sample"])
             self.assertEqual(runs[0]["highlights"]["f1_gain_over_no_rag"], 65.0)
@@ -154,6 +162,7 @@ class ExperimentRepositoryTests(unittest.TestCase):
 
 
 class DemoServerHttpTests(unittest.TestCase):
+    # 为测试类 cls 启动独立的本地 HTTP 服务，避免依赖真实模型。
     @classmethod
     def setUpClass(cls):
         cls.httpd = create_server(
@@ -169,11 +178,13 @@ class DemoServerHttpTests(unittest.TestCase):
         cls.thread = threading.Thread(target=cls.httpd.serve_forever, daemon=True)
         cls.thread.start()
 
+    # 关闭测试类 cls 使用的服务并释放端口。
     @classmethod
     def tearDownClass(cls):
         cls.httpd.shutdown()
         cls.httpd.server_close()
 
+    # 向测试路径 path 发送 method 指定的 HTTP 请求，body 为可选请求体。
     def _request(self, path, method="GET", body=None):
         data = json.dumps(body, ensure_ascii=False).encode("utf-8") if body is not None else None
         headers = {"Content-Type": "application/json"} if data is not None else {}
@@ -188,6 +199,7 @@ class DemoServerHttpTests(unittest.TestCase):
             finally:
                 err.close()
 
+    # 检查静态页面、服务状态与实验查询接口是否正常响应。
     def test_static_and_health_and_experiments(self):
         status, headers, html = self._request("/")
         self.assertEqual(status, 200)
@@ -210,16 +222,17 @@ class DemoServerHttpTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertGreaterEqual(json.loads(cases_body)["filtered_total"], 1)
 
+    # 检查问答、流式、对比接口以及对非法路径与未开放写入请求的处理。
     def test_ask_stream_compare_and_readonly_security(self):
-        # Path traversal rejected
+        # 拒绝访问静态目录以外的文件。
         status, _, _ = self._request("/../server.py")
         self.assertIn(status, (403, 404))
 
-        # Unknown POST rejected as read-only 405
+        # 未开放的写入请求应返回状态码 405。
         status, _, _ = self._request("/api/delete-all", method="POST", body={"x": 1})
         self.assertEqual(status, 405)
 
-        # Valid QA request
+        # 验证合法问题的正常响应。
         status, _, body = self._request(
             "/api/ask",
             method="POST",
@@ -230,7 +243,7 @@ class DemoServerHttpTests(unittest.TestCase):
         self.assertIn("金华", data["answer"])
         self.assertEqual(len(data["citations"]), 1)
 
-        # SSE stream endpoint
+        # 检查流式事件接口。
         status, headers, sse_body = self._request(
             "/api/ask/stream",
             method="POST",
@@ -241,7 +254,7 @@ class DemoServerHttpTests(unittest.TestCase):
         self.assertIn("event: citations", sse_body)
         self.assertIn("event: done", sse_body)
 
-        # Compare endpoint
+        # 检查两种策略的并排对照。
         status, _, cmp_body = self._request(
             "/api/compare",
             method="POST",
@@ -252,8 +265,9 @@ class DemoServerHttpTests(unittest.TestCase):
         self.assertIn("no_rag", cmp_data)
         self.assertIn("rag", cmp_data)
 
+    # 验证短时间内超过请求上限时服务返回 HTTP 429。
     def test_rate_limit_enforced_with_429(self):
-        # Create isolated server with rate_limit=2 so test order doesn't matter
+        # 单独创建额度为 2 的测试服务，避免执行顺序改变剩余次数。
         limited = create_server(host="127.0.0.1", port=0, force_demo=True, rate_limit=2, quiet=True)
         port = limited.server_address[1]
         t = threading.Thread(target=limited.serve_forever, daemon=True)

@@ -1,3 +1,5 @@
+# 初始化本机的 AnythingLLM 资源目录，按模板生成环境配置。再次运行时保留已有密钥，配置有变化时备份旧文件。
+
 import argparse
 import hashlib
 import json
@@ -5,6 +7,7 @@ from pathlib import Path
 import secrets
 
 
+# 根据资源目录和配置模板准备本地运行环境，复用已有配置值。
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--assets-dir", type=Path)
@@ -31,12 +34,14 @@ def main():
     storage = assets / "runtime" / "storage"
     template = template.replace("ASSET_STORAGE_DIR", storage.as_posix())
     template = template.replace("ASSET_DATABASE_URL", "file:" + (storage / "anythingllm.db").as_posix())
+    # 模板里只有占位符。首次初始化才生成随机值，重复运行优先沿用已有值，避免切换配置后原会话失效。
     for key, length in (("JWT_SECRET", 48), ("SIG_KEY", 32), ("SIG_SALT", 32)):
         value = existing.get(key)
         if not value or value == "GENERATE_RANDOM_VALUE":
             value = secrets.token_urlsafe(length)
         template = template.replace(key + "=GENERATE_RANDOM_VALUE", key + "=" + value)
     content = template.encode("utf-8")
+    # 仅在内容变化时备份和写入，备份名包含旧配置的摘要，同一旧版本只保存一次。
     if content != previous:
         if previous:
             backups = assets / "runtime" / "config-backups"

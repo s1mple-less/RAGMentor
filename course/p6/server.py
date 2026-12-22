@@ -1,14 +1,5 @@
-"""RAGMentor P6 lightweight read-only demo & experiment dashboard HTTP server.
-
-Pure Python standard-library server (ThreadingHTTPServer) — zero extra web
-framework dependencies required. Connects to course/p2/pipeline.py + local
-llama-server when RAGAssets is mounted, or runs in preview mode for instant UI
-development and verification.
-
-Usage:
-    python course/p6/server.py --host 127.0.0.1 --port 7860
-    python course/p6/server.py --demo --port 7860
-"""
+"""[P6] 使用 Python 标准库提供静态网页、问答、流式事件和实验看板接口。
+直接启动服务时可执行 python course/p6/server.py --host 127.0.0.1 --port 7860，加 --demo 强制使用预览模式。"""
 
 import argparse
 from http import HTTPStatus
@@ -35,6 +26,8 @@ MAX_QUESTION_CHARS = 300
 
 
 class DemoAppState:
+    # 保存服务共享对象。qa_engine 处理问答，experiment_repo 读取历史实验，rate_limiter 控制请求频率。
+    # concurrency_guard 控制并发推理数，trust_proxy 决定是否采信代理提供的访问来源。
     def __init__(
         self,
         qa_engine,
@@ -54,6 +47,7 @@ class DemoAppState:
         self.trust_proxy = bool(trust_proxy)
 
 
+# 从请求处理器 handler 读取客户端地址。仅在 trust_proxy 已开启时读取代理转发的 IP。
 def _client_ip(handler, trust_proxy):
     if trust_proxy:
         cf_ip = handler.headers.get("CF-Connecting-IP")
@@ -68,20 +62,24 @@ def _client_ip(handler, trust_proxy):
 class DemoRequestHandler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
 
+    # format 是日志模板，args 是填入模板的值。服务开启 quiet 时跳过普通访问日志。
     def log_message(self, format, *args):  # noqa: A002
         if getattr(self.server, "quiet", False):
             return
         super().log_message(format, *args)
 
+    # 取得当前 HTTP 服务的共享状态，供各请求访问同一个问答引擎和实验库。
     @property
     def app(self):
         return self.server.app_state
 
+    # 写入浏览器安全相关的响应头。
     def _send_security_headers(self):
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("X-Frame-Options", "SAMEORIGIN")
         self.send_header("Referrer-Policy", "no-referrer")
 
+    # 按状态码 status 返回 JSON 数据 payload，extra_headers 可补充限流等响应头。
     def _send_json(self, status, payload, extra_headers=None):
         body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
         self.send_response(int(status))
@@ -96,6 +94,7 @@ class DemoRequestHandler(BaseHTTPRequestHandler):
         if self.command != "HEAD":
             self.wfile.write(body)
 
+    # 读走尚未消费的请求体，避免残留内容影响同一连接的后续请求。
     def _drain_request_body(self):
         raw_len = self.headers.get("Content-Length")
         if not raw_len:
@@ -107,6 +106,7 @@ class DemoRequestHandler(BaseHTTPRequestHandler):
         if 0 < length <= MAX_BODY_BYTES:
             self.rfile.read(length)
 
+    # 校验请求大小并解码 JSON，返回请求数据供后续检查。
     def _read_json_body(self):
         raw_len = self.headers.get("Content-Length")
         if raw_len is None:
@@ -126,6 +126,7 @@ class DemoRequestHandler(BaseHTTPRequestHandler):
             raise ValueError("JSON payload must be an object")
         return data
 
+    # 从请求对象 payload 中取出问题，验证类型、非空和长度限制。
     def _validate_question(self, payload):
         question = payload.get("question")
         if not isinstance(question, str) or not question.strip():
@@ -135,6 +136,7 @@ class DemoRequestHandler(BaseHTTPRequestHandler):
             raise ValueError(f"问题长度不能超过 {MAX_QUESTION_CHARS} 字")
         return question
 
+    # 按客户端地址检查频率限制，超限时返回 HTTP 429 及重试信息。
     def _check_rate_limit(self):
         ip = _client_ip(self, self.app.trust_proxy)
         allowed, meta = self.app.rate_limiter.allow(ip)
@@ -151,11 +153,12 @@ class DemoRequestHandler(BaseHTTPRequestHandler):
             return None
         return meta
 
+    # 将请求路径 raw_path 映射到静态资源目录，核对文件范围后返回页面或资源。
     def _serve_static(self, raw_path):
         rel = unquote(raw_path).lstrip("/")
         if not rel:
             rel = "index.html"
-        # Reject suspicious paths before resolving
+        # 先排除可疑路径，再解析文件的实际位置。
         if "\\" in rel or ".." in Path(rel).parts:
             self._send_json(HTTPStatus.FORBIDDEN, {"error": "Forbidden path"})
             return
@@ -186,9 +189,11 @@ class DemoRequestHandler(BaseHTTPRequestHandler):
         if self.command != "HEAD":
             self.wfile.write(data)
 
+    # 响应 HEAD 请求，只发送响应头。
     def do_HEAD(self):
         self.do_GET()
 
+    # 按 GET 路径分发页面、服务状态、示例问题和只读实验查询。
     def do_GET(self):
         parsed = urlparse(self.path)
         path = parsed.path
@@ -261,6 +266,7 @@ class DemoRequestHandler(BaseHTTPRequestHandler):
 
         self._serve_static(path)
 
+    # 检查 POST 请求的路径、限流和参数，再分发到普通问答、流式问答或对比接口。
     def do_POST(self):
         parsed = urlparse(self.path)
         path = parsed.path
@@ -328,6 +334,7 @@ class DemoRequestHandler(BaseHTTPRequestHandler):
         finally:
             self.app.concurrency_guard.release()
 
+    # 把 question 在 strategy 下产生的问答事件编码成 SSE 消息，逐条发送给浏览器。
     def _handle_sse_ask(self, question, strategy):
         self.send_response(int(HTTPStatus.OK))
         self._send_security_headers()
@@ -358,6 +365,10 @@ class DemoRequestHandler(BaseHTTPRequestHandler):
             return
 
 
+# 创建 HTTP 服务。host、port 为监听地址与端口，assets_dir 为资源根目录，experiments_dir 和 gold_file 指定实验数据与参考答案。
+# knowledge_dir、embedder_dir、reranker_dir 分别指定知识库、向量模型和重排模型。llm_url、model 选择生成服务和模型。
+# force_demo 强制预览。每个来源在 rate_window 秒内最多请求 rate_limit 次，max_concurrent 限制并发推理数。
+# trust_proxy 决定是否信任转发地址，quiet 控制访问日志。返回服务对象，由调用方启动监听循环。
 def create_server(
     host="127.0.0.1",
     port=7860,
@@ -424,6 +435,7 @@ def create_server(
     return httpd
 
 
+# 解析命令行参数，创建问答服务并持续处理请求。
 def main():
     parser = argparse.ArgumentParser(
         description="RAGMentor P6 lightweight demo & experiment dashboard server"

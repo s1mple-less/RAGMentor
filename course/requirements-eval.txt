@@ -1,3 +1,4 @@
+# 课程评测使用的 Python 依赖。请在项目虚拟环境中通过 pip install -r course/requirements-eval.txt 安装。
 jieba==0.42.1
 numpy==1.26.4
 onnxruntime==1.20.1

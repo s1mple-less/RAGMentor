@@ -1,3 +1,6 @@
+# [P3] 将 CMRC2018 原始数据转换为知识库文本、微调样本、验证题和测试题。
+# 先按文档关系隔离题集，再生成带有来源编号和校验信息的清单，便于复现实验。
+
 import argparse
 import hashlib
 import json
@@ -15,10 +18,12 @@ SCHEMA_VERSION = 1
 DEFAULT_SEED = 20261129
 
 
+# 把 value 序列化为带缩进和末尾换行的 JSON。固定键顺序，便于重复生成后逐字节比对。
 def _json(value):
     return json.dumps(value, ensure_ascii=False, sort_keys=True, indent=2) + "\n"
 
 
+# 将 rows 中的每条记录写成一行 JSON，返回完整文本。
 def _jsonl(rows):
     return "".join(
         json.dumps(row, ensure_ascii=False, sort_keys=True) + "\n"
@@ -26,22 +31,27 @@ def _jsonl(rows):
     )
 
 
+# 对字节串 data 计算 SHA256 摘要，用于核对数据版本和生成文件。
 def _sha256(data):
     return hashlib.sha256(data).hexdigest()
 
 
+# 统一 text 的 Unicode 形式并合并连续空白，生成标题和正文的查重键。
 def _key(text):
     return " ".join(unicodedata.normalize("NFKC", text).split())
 
 
+# 在规范化 text 后再忽略大小写，避免同一题因大小写不同而漏检。
 def _question_key(text):
     return _key(text).casefold()
 
 
+# 清理字段 value 两端的空白，非字符串按空值处理。
 def _text(value):
     return value.strip() if isinstance(value, str) else ""
 
 
+# 用 document 的原始分组、上下文编号和正文生成稳定的来源 ID，可用作知识文件名。
 def _source_id(document):
     raw_id = document["context_id"]
     slug = re.sub(r"[^A-Za-z0-9_-]", "_", raw_id).strip("_")[:64]
@@ -53,6 +63,7 @@ def _source_id(document):
     )
 
 
+# 从 raw_dir 读取 CMRC 原始文件，收集后续构建数据版本指纹所需的信息。
 def _read_raw(raw_dir):
     files = {}
     datasets = {}
@@ -83,6 +94,7 @@ def _read_raw(raw_dir):
     return datasets, files
 
 
+# 把原始 records 转为文档及其问答记录，split 标识数据来源，便于后续去重和划分。
 def _load_documents(records, split):
     documents = []
     counts = Counter(raw_contexts=len(records), raw_questions=0, valid_questions=0)
@@ -153,11 +165,14 @@ def _load_documents(records, split):
     return documents, counts, removed
 
 
+# 将 documents 中标题或正文相同的文档连成组，间接关联的文档也归到一起，避免跨集合泄漏。
 def _group_documents(documents):
     parents = list(range(len(documents)))
 
+    # 沿并查集的父指针查找文档下标 index 所属的根节点。
     def root(index):
         while parents[index] != index:
+            # 并查集的路径压缩。查找代表节点时跳过一层父节点，减少同一文档被反复查询时的遍历次数。
             parents[index] = parents[parents[index]]
             index = parents[index]
         return index
@@ -169,6 +184,7 @@ def _group_documents(documents):
             (titles, document["title_key"]),
             (bodies, document["body_key"]),
         ):
+            # 甲乙同标题、乙丙同正文时，三者要连成一组。分别合并两种关系，防止间接关联的样本跨集合。
             previous = lookup.setdefault(key, index)
             parents[root(index)] = root(previous)
     members = {}
@@ -184,6 +200,7 @@ def _group_documents(documents):
             document["group_id"] = group_id
 
 
+# 在 documents 中合并重复正文，保留标准来源与原始文档之间的映射。
 def _canonicalize(documents):
     canonical = {}
     source_ids = set()
@@ -205,10 +222,13 @@ def _canonicalize(documents):
     return {source["source_id"]: source for source in canonical.values()}
 
 
+# 把文档 document 和其中的一条 question 组合成评测记录，保留参考答案和证据来源。
 def _eval_row(document, question):
     return dict(question, source_ids=[document["source_id"]], title=document["title"])
 
 
+# 依据 datasets 和划分参数 parameters 构建知识库、题集及清单。
+# raw_files 记录原始文件，fingerprint 标识本次输入与参数组合，便于验证重跑结果。
 def _build_outputs(datasets, parameters, raw_files, fingerprint):
     dev, dev_counts, dev_removed = _load_documents(datasets["dev"], "dev")
     train, train_counts, train_removed = _load_documents(datasets["train"], "train")
@@ -216,7 +236,7 @@ def _build_outputs(datasets, parameters, raw_files, fingerprint):
     # [P3] 项目用 CMRC 的 dev 做评测。检索时允许看原文，但要防止同篇文章的问答提前进入微调集。
     # 同标题或正文相同的文章可能有不同 ID，先把这些关系串成组，再按组隔离。
     _group_documents(documents)
-    # Dev owns duplicate bodies; title/body connected components prevent alias leakage.
+    # 正文重复时优先保留公开开发集记录。标题与正文的关联分组可防止同一篇文章换名后跨集合。
     sources = _canonicalize(documents)
     dev_titles = {document["title_key"] for document in dev}
     dev_bodies = {document["body_key"] for document in dev}
@@ -253,6 +273,7 @@ def _build_outputs(datasets, parameters, raw_files, fingerprint):
     # 例如一篇文章有 8 道题，抽中该组就把保留的题一起分到验证集。约 10% 指组数，题数比例可能不同。
     shuffled_groups = list(groups)
     random.Random(parameters["seed"]).shuffle(shuffled_groups)
+    # 候选组至少两个时，四舍五入后再限制上下界，让训练和验证各留一组。仅有一组时全部留给训练。
     validation_count = (
         min(len(groups) - 1, max(1, int(len(groups) * 0.1 + 0.5)))
         if len(groups) >= 2 else 0
@@ -394,6 +415,7 @@ def _build_outputs(datasets, parameters, raw_files, fingerprint):
     return files, manifest
 
 
+# 逐级检查 output_dir 下的相对目录 relative，避免通过符号链接写到其他位置。
 def _check_directory(output_dir, relative):
     path = output_dir
     for part in Path(relative).parts:
@@ -406,6 +428,7 @@ def _check_directory(output_dir, relative):
         raise ValueError("Output directory escapes its root: {}".format(path))
 
 
+# 核查 output_dir 下的相对文件路径 relative，确保父目录和目标文件类型符合预期。
 def _check_path(output_dir, relative):
     _check_directory(output_dir, Path(relative).parent)
     target = output_dir / relative
@@ -417,6 +440,8 @@ def _check_path(output_dir, relative):
         raise ValueError("Unsafe output file: {}".format(target))
 
 
+# 读取 raw_dir 的原始数据，在 output_dir 生成课程数据。source_commit 标明来源版本，seed 固定抽样顺序。
+# smoke_questions 控制小规模试跑题数，distractors 控制额外加入的干扰文档数。
 def prepare(raw_dir, output_dir, source_commit, seed=DEFAULT_SEED,
             smoke_questions=50, distractors=100):
     raw_dir = Path(raw_dir).resolve()
@@ -489,6 +514,7 @@ def prepare(raw_dir, output_dir, source_commit, seed=DEFAULT_SEED,
     return manifest
 
 
+# 解析命令行参数 argv 并调用 prepare。传入参数列表可在测试中直接验证命令行行为。
 def main(argv=None):
     parser = argparse.ArgumentParser(
         description="Prepare frozen public-dev CMRC2018 RAG/SFT assets, not official hidden-test submissions."

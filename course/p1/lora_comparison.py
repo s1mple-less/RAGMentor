@@ -6,6 +6,7 @@ from p5.evaluate import evaluate
 
 def compare(rows, base, tuned):
     gold = {r["question_id"]: r for r in rows}
+    # 先验证两组题号与参考集完全相同，再用字典长度检查原始行有没有重复题号。
     if set(base) != set(gold) or set(tuned) != set(gold) or len(gold) != len(rows):
         raise ValueError("Expected one answer from each model per question")
     details = {}
@@ -34,6 +35,7 @@ def export_dashboard(out, rows, left, right, result, strategy):
         1 for r in rows
         if set(r.get("retrieved_source_ids", [])[:top_k]) & set(r.get("source_ids", []))
     )
+    # 同一题只判断一次来源是否命中。即使多个片段来自正确文章，也不能多计命中次数。
     hit_pct = 100.0 * hits / len(rows)
     top_label = "Top1" if top_k == 1 else "Top4"
     (out / "run_meta.json").write_text(

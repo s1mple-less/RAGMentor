@@ -239,11 +239,11 @@ class LiveRagEngine:
         ]
 
     # 根据 strategy 为 question 选择证据。no_rag 跳过检索，hybrid_top1 只取首段。
-    # 只有 hybrid_adaptive 将已校准的分差阈值传入检索流程，其他策略传 0 关闭分差判断。
     def _retrieve_for_strategy(self, question, strategy):
         if strategy == "no_rag":
             return {"queries": [question], "selected": []}
         from p2.pipeline import PipelineConfig
+        # [P6] hybrid_adaptive 将已校准阈值传入检索管线。其余策略传 0 关闭分差判断，再由下方决定取段数。
         retrieval = self.pipeline.retrieve(question, config=PipelineConfig(
             adaptive_gap_delta=self.delta if strategy == "hybrid_adaptive" else 0.0))
         candidates = retrieval["selected"]
@@ -319,6 +319,7 @@ class LiveRagEngine:
                     event = json.loads(body)
                 except json.JSONDecodeError:
                     continue
+                # 流式响应只包含本次新增内容。角色声明等事件可能没有正文，跳过空增量以免网页显示无效字符。
                 delta = event.get("choices", [{}])[0].get("delta", {})
                 token = delta.get("content")
                 if token:

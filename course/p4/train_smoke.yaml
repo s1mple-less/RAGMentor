@@ -7,41 +7,67 @@ do_train: true
 ### 模型：必须是 HF 原始权重，不能用 GGUF
 model_name_or_path: ../RAGAssets/models/Qwen2.5-3B-Instruct
 
-### 4bit QLoRA 量化
+### 4 位 QLoRA 量化
+# 用 bitsandbytes 加载低精度基座，减少权重驻留显存。
 quantization_method: bnb
+# 每个量化权重的索引占 4 位，可表示 16 种取值。
 quantization_bit: 4
+# NF4 用非均匀的代表值近似原始权重。
 quantization_type: nf4
+# 对分块缩放系数再量化，降低额外存储开销。
 double_quantization: true
 
 ### 微调方式
 finetuning_type: lora
+# 低秩分支的中间维度 r。增大 r 会增加可训练参数和显存使用。
 lora_rank: 16
+# 标准 LoRA 将增量乘以 alpha/r，本配置是 32/16 = 2。
 lora_alpha: 32
+# 训练时以 5% 概率将低秩分支的输入元素置零，减少过拟合。
 lora_dropout: 0.05
+# 前四项是注意力的查询、键、值和输出投影，后三项是前馈网络的门控、升维与降维。
 lora_target: q_proj,k_proj,v_proj,o_proj,gate_proj,up_proj,down_proj
 
 ### 数据与模板
+# 用 Qwen 对话模板组织用户输入与目标回答，推理时也要匹配该格式。
 template: qwen
+# 名称对应 dataset_info.json 的条目，试跑和全量训练分别选用不同的样本文件。
 dataset: ragmentor_smoke
+# 目录按启动命令的工作目录解析，因此训练命令从仓库根目录执行。
 dataset_dir: ../RAGAssets/data/lora
+# 单条样本最多保留 512 个词元，提示词和答案都占长度，与知识库切块的字符数不同。
 cutoff_len: 512
 
 ### 训练超参（试跑规模）
+# 每张卡每次前向与反向传播处理的样本数。
 per_device_train_batch_size: 1
+# 累积梯度后再更新参数。单卡完整更新对应 1 × 16 = 16 条样本，末批可能不足。
 gradient_accumulation_steps: 16
+# 基础学习率为 0.0001，实际步长还取决于预热与调度策略。
 learning_rate: 1.0e-4
+# 预热结束后，学习率按余弦曲线逐步下降。
 lr_scheduler_type: cosine
+# 约前 5% 的更新步逐渐提高学习率，减小起步时的参数波动。
 warmup_ratio: 0.05
+# 按轮数控制时，1 轮表示遍历一次训练集。
 num_train_epochs: 1
+# 试跑以 20 次参数更新为准，优先于轮数设置，可能跨越多轮。
 max_steps: 20
+# 分页式 AdamW 用 8 位优化器状态减少显存占用。
 optim: paged_adamw_8bit
+# 启用 BF16 混合精度计算，与基座权重的 4 位存储分开设置。
 bf16: true
+# 反向传播时重新计算部分中间激活，节省显存但增加计算量。
 gradient_checkpointing: true
+# 固定训练随机种子，便于比较配置变化。
 seed: 42
 
 ### 日志与输出
+# 按优化器更新步记录损失，间隔值不代表样本条数。
 logging_steps: 2
+# 定期写入检查点的步数间隔。试跑总步数小于间隔时不会触发周期保存。
 save_steps: 100
 report_to: tensorboard
+# 保存适配器与训练日志，试跑和正式训练使用不同目录。
 output_dir: ../RAGAssets/runtime/saves/ragmentor-qlora-smoke
 overwrite_output_dir: false

@@ -1,9 +1,5 @@
-"""Knowledge-base scale comparison: same 50 questions, same retrieval settings,
-148-document smoke corpus versus the 3251-document full corpus.
-
-Both runs must share the gold test set and the frozen config signature, so the
-only variable between the columns is the knowledge base size.
-"""
+"""[P3] 在相同的 50 道题上对比 148 篇与 3,251 篇文档的检索表现。
+核对题集和配置签名后，汇总命中率、回答质量与耗时，定位扩库后丢失的证据。"""
 
 import argparse
 import json
@@ -21,6 +17,7 @@ def read_config(directory):
     return json.loads((directory / "config.json").read_text(encoding="utf-8"))
 
 
+# 按参考题 gold 汇总 run_dir 的实验结果，缺少必要输入时返回 None。
 def summarize(run_dir, gold):
     predictions_path = run_dir / "predictions.jsonl"
     if not predictions_path.is_file():
@@ -41,6 +38,7 @@ def summarize(run_dir, gold):
     }
 
 
+# 按 gold 的来源比较 baseline_dir 和 scaled_dir，找出扩库后前四个来源从命中变为未命中的问题。
 def regressions(baseline_dir, scaled_dir, gold):
     base = load_records(baseline_dir / "predictions.jsonl")
     scaled = load_records(scaled_dir / "predictions.jsonl")
@@ -50,6 +48,7 @@ def regressions(baseline_dir, scaled_dir, gold):
         # [P3] 扩库对照固定题号和检索配置，只改变文章范围。用同一题的两个布尔值判断得失。
         # 原库命中而扩库未命中说明目标来源掉出了前四，不能据此断言模型答错。
         base_hit = bool(set(base.get(question_id, {}).get("retrieved_source_ids", [])[:4]) & gold_sources)
+        # 两次命中只看前四个来源是否与标准来源相交。同一题从命中变成未命中时，再查扩库后哪些干扰段排到了前面。
         scaled_hit = bool(set(scaled.get(question_id, {}).get("retrieved_source_ids", [])[:4]) & gold_sources)
         if base_hit and not scaled_hit:
             lost.append({
@@ -61,6 +60,7 @@ def regressions(baseline_dir, scaled_dir, gold):
     return lost
 
 
+# 核对两次实验的题集和参数，比较扩库前后的指标及丢失证据的题目。
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--assets-dir", type=Path)
@@ -83,9 +83,11 @@ def main():
     stats_path = output / "stats.json"
     stats = json.loads(stats_path.read_text(encoding="utf-8")) if stats_path.is_file() else {}
 
+    # 按知识库名称 name 统计目录中的 TXT 文档数。
     def knowledge_documents(name):
         return len(list((data / "knowledge" / name).glob("*.txt")))
 
+    # 从统计文件读取知识库 name 在切块 400 字、重叠预算 80 字时的片段总数。
     def chunk_total(name):
         return stats.get("corpus", {}).get(name, {}).get("chunks", {}).get("400/80", {}).get("total")
 

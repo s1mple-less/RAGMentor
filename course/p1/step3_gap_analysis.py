@@ -50,6 +50,7 @@ def choose(groups, gaps, threshold, ids):
 # 只在校准题 questions 上尝试 GRID 的候选值。groups 提供两组回答，gaps 提供每题的余弦分差。
 # 返回最佳阈值和所有试验记录。阈值越高，越多问题会保留四段。
 def calibrate(questions, groups, gaps):
+    # [P1] 每个候选阈值在相同题号上选答案。比较的是选段规则，循环内没有重新训练或调用生成模型。
     trials = []
     for threshold in GRID:
         chosen = choose(groups, gaps, threshold, questions)
@@ -188,6 +189,7 @@ def main():
         parser.error("Expected 1,023 validation questions and 3,219 test questions")
     check_split(validation, gold)
     pairs = load_records(args.pairs)
+    # 策略只从验证题中选取。先把策略写入文件，再读测试分数，避免根据最终成绩反过来调阈值。
     policy, calibration = fit_policy(validation, pairs, chunks)
     args.output.mkdir(parents=True, exist_ok=True)
     # 先落盘锁定，再读取测试相似度。旧版从测试集抽出的 50 题现在也参与完整测试。

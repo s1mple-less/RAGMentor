@@ -88,6 +88,7 @@ def compare(args, gold, chunks, groups):
 
 def verify(pred, ids, chunks):
     """核对片段顺序、来源及实际送给生成模型的文本，防止复用不同的上下文。"""
+    # 片段号形如“来源#序号”。从右侧只切一次，避免原始来源名称含有相同符号时被截断。
     sources = [i.rsplit("#", 1)[0] for i in ids]
     context = "\n\n".join(f"[{s}] {chunks[i]}" for s, i in zip(sources, ids))
     if (pred["retrieved_chunk_ids"] != ids or pred["context_sha256"] != digest(context)
@@ -106,6 +107,7 @@ def metrics(gold, group, baseline):
         answer = pred["answer"]
         ref = max(target["answers"], key=lambda x: character_f1(answer, x))
         p, r = normalize(answer), normalize(ref)
+        # 先按每个字符在两边出现次数的较小值求和。例如“人人”和“人员”只重合一个“人”。
         common = sum((Counter(p) & Counter(r)).values())
         precision += common / len(p) if p else 0
         recall += common / len(r) if r else 0
@@ -117,6 +119,7 @@ def metrics(gold, group, baseline):
         previous = baseline[qid]["exact_match"]
         gained += correct and not previous
         lost += previous and not correct
+    # 把逐题得失与总分交叉核对。新方案答对数应等于基线答对数加上改对数，再减去改错数。
     if summary["exact_match_count"] != sum(x["exact_match"] for x in baseline.values()) + gained - lost:
         raise ValueError("EM reconciliation failed")
     summary.update(precision_sum=precision, recall_sum=recall, refusals=refusals, hits=hit,
@@ -127,6 +130,7 @@ def metrics(gold, group, baseline):
 def summarize_test(gold, groups, ranks, cache, pending, chunks, question):
     """只评估预先选定的两档比例。首段与第四段的余弦分差阈值沿用独立验证集锁定值。"""
     extra = load_records(ANSWERS)
+    # 只补跑缺少对应答案的题。漏一题或混入其他批次的题都会破坏同题对照。
     if extra.keys() != pending.keys():
         raise ValueError("Missing or unexpected test answers")
     for qid, row in extra.items():

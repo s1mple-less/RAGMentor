@@ -101,7 +101,7 @@ class RagPipeline:
                 chunk_document(document, self.config.chunk_size, self.config.overlap)
             )
         # [P2] 建索引在初始化时完成。关键词索引保存词频，语义索引保存向量，两者共用有序片段。
-        # 例如向量第 7 行命中，用 chunks[7] 找回原文，再用 chunk_id 和关键词结果对齐。
+        # 例如向量行号 7（从 0 开始）命中，用 chunks[7] 找回原文，再用 chunk_id 和关键词结果对齐。
         self.bm25 = BM25Index(self.chunks)  # 两路共用片段列表，矩阵第 i 行对应第 i 个片段。
         self.embedder = E5Embedder(embedder_dir)
         # [P3] index_dir 路径按内容计算缓存键。下方直接读 embedding_cache 的分支依赖调用者提供匹配文件，
@@ -125,6 +125,8 @@ class RagPipeline:
     # 返回实际查询 queries、选中的片段 selected 和对应的向量分数 vector_scores。
     def retrieve(self, question, source_ids=None, config=None):
         config = config or self.config
+        # 两种选段策略的输入不同。比例法只看 RRF 排名融合分，分差法要读取同一排名下首末段的 E5 余弦值。
+        # 若先过滤后再求差，第四段可能已经被删掉，因此不允许同时启用。
         if config.context_score_ratio is not None and config.adaptive_gap_delta > 0:
             raise ValueError("Choose either RRF context filtering or adaptive vector gap selection")
         queries = (
@@ -133,6 +135,7 @@ class RagPipeline:
         )
         rankings = []  # 混合检索会执行下面两个独立的条件分支，每一路贡献一份排名。
         for query in queries:
+            # [P2] 两个 if 相互独立。混合模式让同一个问题先按关键词查找，再按语义查找。改成 elif 就会漏掉第二路。
             if config.retrieval in ("bm25", "hybrid"):
                 rankings.append([
                     hit["chunk"] for hit in
@@ -140,6 +143,7 @@ class RagPipeline:
                 ])
             if config.retrieval in ("vector", "hybrid"):
                 vector = embed_query(self.embedder, query)
+                # 复用已建好的文档索引。问题向量形状为 (384,)，每个命中记录保留原片段和相似度，后续按编号融合。
                 vector_hits = self.vector.search(vector, config.candidates, source_ids)
                 rankings.append([
                     {"chunk_id": hit["chunk"]["chunk_id"],
@@ -148,7 +152,6 @@ class RagPipeline:
                      }
                     for hit in vector_hits
                 ])
-        # 默认两路各取 12 段，可能有重复。按片段编号合并后先留最多 12 段，再缩减到 top_k。
         # [P2] candidates 控制候选池，top_k 控制后续选段。例如两路各取 12 段，按片段 ID 合并后最多保留 12 段，
         # 再从中选 4 段。两路可能重合，所以不能把两路数量相加当成不同片段数。
         fused = rrf_fuse(rankings, top_k=config.candidates)

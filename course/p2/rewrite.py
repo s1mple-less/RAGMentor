@@ -1,6 +1,4 @@
-"""Query rewriting against the local llama-server, adapted from the course
-QueryRewriteService (decompose / enrich / diversify / step-back), Chinese prompts.
-"""
+"""[P2] 参考课程 QueryRewriteService，调用本地模型分解、补充、改述或概括问题，生成多路检索词。"""
 
 import json
 import urllib.request
@@ -29,6 +27,7 @@ PROMPTS = {
 }
 
 
+# 把改写提示词 prompt 发给本地模型。max_tokens 限制生成长度，temperature 控制采样，timeout 以秒计。
 def _call(prompt, max_tokens=128, temperature=0.1, timeout=120):
     payload = {
         "model": MODEL,
@@ -47,6 +46,7 @@ def _call(prompt, max_tokens=128, temperature=0.1, timeout=120):
     return result["choices"][0]["message"]["content"].strip()
 
 
+# 从模型回复 text 中提取 JSON 数组并去掉空项。解析失败或没有可用项时返回只含 fallback 的列表。
 def _parse_array(text, fallback):
     start, end = text.find("["), text.rfind("]")
     if start != -1 and end > start:
@@ -61,16 +61,19 @@ def _parse_array(text, fallback):
     return [fallback]
 
 
+# 按 mode 选择提示词改写 question，history 提供可选对话历史。统一返回列表，便于处理一问多写。
 def rewrite(question, mode, history=""):
     if mode not in PROMPTS:
         raise ValueError("Unknown rewrite mode: " + mode)
     prompt = PROMPTS[mode].format(question=question, history=history or "无")
     output = _call(prompt)
+    # 拆解和多样化改写可能返回多个问句，按数组解析；其余模式只返回一条，空输出时沿用原问题。
     if mode in ("decompose", "diversify"):
         return _parse_array(output, question)
     return [output or question]
 
 
+# 保留原始 question，依次应用 modes 中的改写方法。按首次出现的顺序加入新问法，避免重复召回。
 def expand_queries(question, modes):
     queries = [question]
     for mode in modes:

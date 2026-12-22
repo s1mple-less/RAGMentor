@@ -1,3 +1,4 @@
+// 下载本地问答需要的 E5 编码器与 Qwen 量化模型，支持断点续传，并校验文件大小和摘要。
 import { createReadStream, createWriteStream } from "node:fs";
 import { mkdir, readFile, rename, stat, writeFile } from "node:fs/promises";
 import { createHash } from "node:crypto";
@@ -7,6 +8,7 @@ import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 
 const project = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+// 第一个用户参数可指定资源目录，省略时使用与仓库同级的 RAGAssets。
 const assets = path.resolve(process.argv[2] || path.join(project, "..", "RAGAssets"));
 const embeddingBase = "https://cdn.anythingllm.com/support/models/MintplexLabs/multilingual-e5-small/";
 const embeddingStage = path.join(assets, "models", "embedding-stage");
@@ -52,6 +54,7 @@ async function download(url, target, expected) {
   }
   await mkdir(path.dirname(target), { recursive: true });
   const partial = `${target}.part`;
+  // 临时文件已有多少字节，就从下一字节继续请求。服务端必须返回匹配的分段起点，避免把完整文件重复追加。
   const offset = await sizeOf(partial) || 0;
   if (offset > expected.size) throw new Error(`Oversized partial file: ${expected.name}`);
   if (offset < expected.size) {
@@ -78,6 +81,7 @@ async function download(url, target, expected) {
     });
     await pipeline(Readable.fromWeb(response.body), progress, createWriteStream(partial, { flags: offset ? "a" : "w" }));
   }
+  // 下载流结束不等于内容完整。先核验大小和摘要，再将临时文件改为正式文件名。
   await verify(partial, expected);
   await rename(partial, target);
   console.log(`Downloaded and SHA256 verified ${expected.name}`);

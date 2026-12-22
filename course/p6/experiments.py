@@ -1,15 +1,5 @@
-"""Experiment loader and per-question case inspector for RAGMentor P6 dashboard.
-
-Reads the standard output directory produced by course/p1/run_experiments.py (and P1's
-3219-question full evaluation runs):
-  <experiments_dir>/<run_name>/
-      summary.json                      (optional; auto-aggregated if missing)
-      run_meta.json                     (optional display metadata)
-      <config_name>/
-          config.json                   (optional)
-          metrics.json                  (optional if summary.json exists)
-          predictions.jsonl             (optional; enables latency stats & case viewer)
-"""
+"""[P6] 读取评测输出，为实验看板提供各方案汇总、耗时统计和逐题对照。
+优先读取真实批次。缺少整体汇总时尝试读取各方案指标，逐题记录用于查看案例和估计进度。"""
 
 from functools import lru_cache
 import json
@@ -68,10 +58,12 @@ CONFIG_ORDER = [
 ]
 
 
+# 从 path 读取单份 JSON 配置或汇总结果。
 def _read_json(path):
     return json.loads(path.read_text(encoding="utf-8"))
 
 
+# 逐行读取 path 中的 JSONL 数据，返回记录列表。
 def _read_jsonl(path):
     rows = []
     with path.open(encoding="utf-8") as fh:
@@ -82,6 +74,7 @@ def _read_jsonl(path):
     return rows
 
 
+# 在 values 排序后按 pct 指定的百分位取值，例如 95 表示第 95 百分位。没有数据时返回 None。
 def _percentile(values, pct):
     if not values:
         return None
@@ -90,6 +83,7 @@ def _percentile(values, pct):
     return ordered[idx]
 
 
+# 从预测记录 predictions 汇总平均延迟和第 95 百分位延迟，单位为秒。
 def _latency_stats(predictions):
     latencies = [
         float(row["latency_seconds"])
@@ -103,11 +97,13 @@ def _latency_stats(predictions):
     return avg, p95
 
 
+# 按预设展示顺序排列方案名 names，未预设的名称按字典顺序排在后面。
 def _sort_config_names(names):
     rank = {name: i for i, name in enumerate(CONFIG_ORDER)}
     return sorted(names, key=lambda n: (rank.get(n, 999), n))
 
 
+# 按顺序尝试 gold_candidates 中的参考答案文件，返回题号索引和实际使用的文件路径。
 def _load_gold_index(gold_candidates):
     for candidate in gold_candidates:
         if candidate and candidate.is_file():
@@ -121,6 +117,7 @@ def _load_gold_index(gold_candidates):
     return {}, None
 
 
+# 读取 path 中合并保存的预测，按方案分组。修改时间 modified_ns 参与缓存键，文件更新后会重新读取。
 @lru_cache(maxsize=2)
 def _group_results(path, modified_ns):
     groups = {}
@@ -137,14 +134,16 @@ def _packed(run_dir):
 
 
 class ExperimentRepository:
-    """Discovers and serves real + sample experiment runs (strictly read-only)."""
+    """只读访问真实实验与内置样例，为看板提供批次列表和逐题记录。"""
 
+    # search_dirs 指定实验目录列表，gold_files 指定候选参考答案文件，include_sample 控制是否列出示例。
     def __init__(self, search_dirs=None, gold_files=None, include_sample=True):
         self.search_dirs = [Path(d) for d in (search_dirs or []) if d]
         self.gold_files = [Path(p) for p in (gold_files or []) if p]
         self.sample_dir = Path(__file__).resolve().parent / "sample_data" / "experiments"
         self.include_sample = include_sample
 
+    # 遍历可用的实验目录，区分真实运行结果和内置示例。
     def _iter_run_roots(self):
         seen = set()
         for root in self.search_dirs:
@@ -164,6 +163,7 @@ class ExperimentRepository:
                     seen.add(entry.name)
                     yield entry, True
 
+    # 通过汇总文件或方案子目录判断 run_dir 是否包含可展示的实验结果。
     @staticmethod
     def _looks_like_run(run_dir):
         if (run_dir / "summary.json").is_file():
@@ -176,6 +176,7 @@ class ExperimentRepository:
                 return True
         return False
 
+    # 在已发现的批次中查找 run_name，返回对应目录及其是否为示例。
     def _resolve_run_dir(self, run_name):
         if not run_name or "/" in run_name or "\\" in run_name or ".." in run_name:
             return None, False
@@ -184,6 +185,7 @@ class ExperimentRepository:
                 return run_dir, is_sample
         return None, False
 
+    # 汇总 run_dir 中各方案的指标和延迟，is_sample 标识示例批次，供前端区分数据来源。
     def _load_run_summary(self, run_dir, is_sample):
         meta = {}
         meta_path = run_dir / "run_meta.json"
@@ -195,7 +197,7 @@ class ExperimentRepository:
         if summary_path.is_file():
             summary_raw = _read_json(summary_path)
 
-        # Also pick up any per-config subdirectories not yet merged into summary.json
+        # 把尚未写入总表的各方案子目录也纳入扫描。
         for child in sorted(run_dir.iterdir()):
             if not child.is_dir():
                 continue
@@ -287,8 +289,9 @@ class ExperimentRepository:
             ),
         }
 
+    # 查看尚在执行的实验，按已记录的唯一题号估计各方案的完成进度。
     def progress(self):
-        """Count unique completed IDs even before a run writes its summary."""
+        """即使尚未生成汇总，也可按不重复的已完成题号计算进度。"""
         result = []
         for root in self.search_dirs:
             if not root.is_dir():
@@ -313,14 +316,17 @@ class ExperimentRepository:
                                    "done": len(ids), "total": total})
         return result
 
+    # 返回可展示的实验批次，真实实验排在示例之前。
     def list_runs(self):
         runs = []
         for run_dir, is_sample in self._iter_run_roots():
             runs.append(self._load_run_summary(run_dir, is_sample))
-        # Prefer real runs over sample runs
+        # 真实实验排在内置样例之前。
         runs.sort(key=lambda r: (r["is_sample"], -r["total_questions"], r["run_name"]))
         return runs
 
+    # run_name 和 config_name 选定批次与方案，status 和 query 过滤逐题结果。
+    # page 从 1 开始，page_size 指定每页条数。返回本页案例及分页信息。
     def get_cases(
         self,
         run_name,
