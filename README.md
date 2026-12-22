@@ -2,7 +2,7 @@
 
 基于 [AnythingLLM v1.20.0](https://github.com/Mintplex-Labs/anything-llm)（MIT 许可）二次开发的本地化中文百科检索增强问答系统。全部推理在本机完成（RTX 4060 Laptop 8GB 可跑），零云端 API 成本，回答附原文引用。
 
-> 上游平台文档见 [README.upstream.md](README.upstream.md)。本仓库的课程代码全部在 [`course/`](course/) 目录。
+> 上游平台文档见 [AnythingLLM 原版说明](https://github.com/Mintplex-Labs/anything-llm/blob/160afa0/README.md)。本仓库的课程代码全部在 [`course/`](course/) 目录。
 
 ## 小组共享资料
 
