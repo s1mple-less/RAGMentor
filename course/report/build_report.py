@@ -52,7 +52,7 @@ section:first-child h2 {margin-top:22pt}
 """
 
 def replay_text(report_dir):
-    root = report_dir.parent / "p3/results"
+    root = report_dir.parent / "p1/strategy/results"
     if not (root / "summary.json").is_file():
         return "本次构建未加载回放结果。"
     policy = json.loads((root / "policy.json").read_text("utf-8"))

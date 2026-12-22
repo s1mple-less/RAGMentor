@@ -1,4 +1,6 @@
-# P1 全量评测结果
+# P1 全量评测与对照实验
+
+[批量执行](run_experiments.py) · [全量结果](results/comparison.csv) · [策略回放](strategy/README.md) · [微调对比](finetune/paired_comparison.md)
 
 本目录收录同一批 3,219 题在无 RAG、固定 Top1、固定 Top4 和上下文精选四种方案下的实测输出，共 12,876 条。评测设置、结论和复跑步骤见[报告第 6 节](../report/chapters/06_full_eval.md)与[项目 README](../../README.md#p1-全量评测windows--powershell)。
 

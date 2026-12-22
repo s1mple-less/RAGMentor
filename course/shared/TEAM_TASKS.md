@@ -2,16 +2,16 @@
 
 ## 答辩顺序
 
-每人 160–180 秒。可在课程代码中搜索自己的编号（例如 `[P2]`），定位讲解注释。全组使用同一份[实验对比表](RAGMentor实验对比-白底黑字.xlsx)。
+[打开答辩代码工作区](答辩代码.code-workspace)后，左侧目录按下表排序。每人 160–180 秒。可在课程代码中搜索自己的编号（例如 `[P2]`），定位讲解注释。全组使用同一份[实验对比表](RAGMentor实验对比-白底黑字.xlsx)。
 
 | 顺序 | 成员 | PPT 页码 | 讲解范围 | 代码入口 |
 |---|---|---|---|---|
-| 1 | P3 | 1–6 | 项目、数据划分与查重、扩库、解析切块、文档向量与缓存 | [划分](../prepare_cmrc.py) · [查重](../leakage_check.py) · [扩库](../scale_compare.py) · [切块](../rag/chunking.py) · [文档编码](../rag/embedder.py) |
-| 2 | P2 | 7–10 | 索引、问题向量、BM25 与余弦召回、Top-K、RRF 融合、自适应选段 | [检索流程](../rag/pipeline.py) · [BM25](../rag/bm25.py) · [向量与融合](../rag/fusion.py) · [选段](../rag/selector.py) |
-| 3 | P4 | 11–15 | QLoRA 量化、网络改动、参数量与超参数、损失曲线、加载适配器 | [训练配置](../lora/train_full.yaml) · [损失曲线](../lora/plot_loss_curve.py) · [适配器加载](../lora/lora_eval.py) |
-| 4 | P5 | 16–20 | EM、精确率、召回率、F1、官方评分复核、错误归因与拒答 | [评分](../evaluate.py) · [案例与拒答](../p5/run.py) |
-| 5 | P1 | 21–25 | 批量评测与续跑、检索消融、全量实验、策略回放与微调效果 | [跑批](../run_experiments.py) · [全量](../step5_full_3219_run.py) · [回放](../step3_gap_analysis.py) · [配对比较](../lora/lora_eval.py) |
-| 6 | P6 | 26–30 | Transformer 注意力、自回归生成、提示词、部署、流式推理与现场演示 | [启动](../demo/local.py) · [问答](../demo/qa_engine.py) · [流式接口](../demo/server.py) |
+| 1 | [P3](../p3/) | 1–6 | 项目介绍、数据集划分、数据泄漏检测、知识库扩容、文件解析、文本切块、E5 文档向量化、平均池化、L2 归一化、向量缓存 | [划分](../p3/prepare_cmrc.py) · [查重](../p3/leakage_check.py) · [扩库](../p3/scale_compare.py) · [切块](../p3/chunking.py) · [文档编码](../p3/embedder.py) |
+| 2 | [P2](../p2/) | 7–10 | 索引构建、BM25、问题向量化、余弦相似度、双路召回、Top-K、RRF 融合、自适应选段 | [检索流程](../p2/pipeline.py) · [BM25](../p2/bm25.py) · [向量与融合](../p2/fusion.py) · [选段](../p2/selector.py) |
+| 3 | [P4](../p4/) | 11–15 | QLoRA、量化原理、训练超参数、网络结构改动、参数量计算、Loss 曲线、适配器加载 | [训练配置](../p4/train_full.yaml) · [损失曲线](../p4/plot_loss_curve.py) · [适配器加载](../p4/lora_eval.py) |
+| 4 | [P5](../p5/) | 16–20 | EM、Precision、Recall、F1、官方评分复核、实际评分案例、错误归因、拒答测试 | [评分](../p5/evaluate.py) · [案例与拒答](../p5/run.py) |
+| 5 | [P1](../p1/) | 21–25 | 批量评测、断点续跑、检索消融、全量实验、策略回放、微调效果对比 | [跑批](../p1/run_experiments.py) · [全量](../p1/step5_full_3219_run.py) · [回放](../p1/step3_gap_analysis.py) · [配对比较](../p1/lora_comparison.py) |
+| 6 | [P6](../p6/) | 26–30 | Transformer、注意力机制、自回归生成、Prompt 构造、本地部署、流式推理、现场演示 | [启动](../p6/local.py) · [Prompt](../p6/prompts.py) · [问答](../p6/qa_engine.py) · [流式接口](../p6/server.py) |
 
 ## 开发分工与交付物
 

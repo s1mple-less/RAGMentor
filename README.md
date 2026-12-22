@@ -6,26 +6,28 @@
 
 ## 小组共享资料
 
+打开[答辩代码工作区](course/shared/答辩代码.code-workspace)，左侧按出场顺序显示六个目录。终端命令从仓库根目录执行。
+
 - [答辩顺序、代码入口与开发分工](course/shared/TEAM_TASKS.md)
 - [全组实验对比表（Excel，白底黑字）](course/shared/RAGMentor实验对比-白底黑字.xlsx)
-- [数据卡](course/analysis/data_card.md) · [统计图](course/analysis/figures/) · [扩库对比](course/analysis/scale_comparison.md)
-- [报告章节](course/report/chapters/) · [现场演示与部署](course/DEPLOY.md)
+- [数据卡](course/p3/analysis/data_card.md) · [统计图](course/p3/analysis/figures/) · [扩库对比](course/p3/analysis/scale_comparison.md)
+- [报告章节](course/report/chapters/) · [现场演示与部署](course/p6/DEPLOY.md)
 
 ## 课程验收入口
 
 在仓库根目录运行。默认资产目录为同级的 `../RAGAssets`。本机演示不会自动创建公网隧道。
 
 ```powershell
-python course/demo/local.py
+python course/p6/local.py
 # 已准备模型、评测依赖和 llama-server 时，用以下命令代替上一行
-../RAGAssets/runtime/venv/Scripts/python.exe -X utf8 course/demo/local.py --live
+../RAGAssets/runtime/venv/Scripts/python.exe -X utf8 course/p6/local.py --live
 ```
 
-访问 http://127.0.0.1:7860 。[只读演示脚本说明](course/DEPLOY.md)包括实时模式要求和停止方式。
+访问 http://127.0.0.1:7860 。[只读演示脚本说明](course/p6/DEPLOY.md)包括实时模式要求和停止方式。
 
 - [P1 全量结果](course/p1/README.md)已接入看板。无需预先拆分 results.jsonl，安装评测包后可按题号查看问题和参考答案。
-- [P3 分差策略](course/p3/README.md)在 50 题上选定阈值 0.04，在其余 3,169 题上回放，EM 为 25.21%。与 P1 的 72% 融合分筛选分开报告。
-- [P4 同题对照](course/lora/README.md)默认读取未参与微调的 50 题与 P1 实际段落，4-bit NF4 同基座贪心对照下 EM 由 42.00% 升至 76.00%（字符 F1 74.53% → 91.21%，19 改善 / 2 退化；详细分析见 [`paired_comparison.md`](course/lora/results/paired_comparison.md)），并保留训练集历史观察（14% → 38%）。
+- [自适应选段回放](course/p1/strategy/README.md)在 1,023 道独立验证题上选定阈值 0.01，在 3,219 道测试题上回放，EM 为 30.85%。与 P1 的 72% 融合分筛选分开报告。
+- [P1 微调效果对比](course/p1/finetune/paired_comparison.md)默认读取未参与微调的 50 题与 P1 实际段落，4-bit NF4 同基座贪心对照下 EM 由 42.00% 升至 76.00%（字符 F1 74.53% → 91.21%，19 改善 / 2 退化；详细分析见 [`paired_comparison.md`](course/p1/finetune/paired_comparison.md)），并保留训练集历史观察（14% → 38%）。
 - [报告源文件](course/report/chapters/)按序合并。Windows 下运行 `python course/report/build_report.py` 用本机 Edge 输出 PDF。
 
 ## 架构
@@ -39,7 +41,7 @@ python course/demo/local.py
               └─ 生成 Qwen2.5-3B-Instruct Q4_K_M
                     └─ llama-server Vulkan (127.0.0.1:8080)
 
-course/rag 增强实验管线（独立于网页，用于消融实验）
+course/p2 增强实验管线（独立于网页，用于消融实验）
   切块(可配) → BM25(jieba) + e5向量 → RRF融合 → bge-reranker重排 → Qwen生成
   查询重写：分解 / 富化 / 多样化 / 后退提问
 ```
@@ -74,7 +76,7 @@ python course\download_reranker.py
 # 3. 已解压上述三个数据包可跳到第 4 步。若从原始数据生成，请执行以下三行。
 git clone https://github.com/ymcui/cmrc2018.git ..\RAGAssets\sources\cmrc2018
 git -C ..\RAGAssets\sources\cmrc2018 checkout --detach c0eb1b6ba219847457e6af3180da722bbeb656af
-python course\prepare_cmrc.py --raw-dir ..\RAGAssets\sources\cmrc2018\data --output-dir ..\RAGAssets\data\cmrc2018 --source-commit c0eb1b6ba219847457e6af3180da722bbeb656af
+python course\p3\prepare_cmrc.py --raw-dir ..\RAGAssets\sources\cmrc2018\data --output-dir ..\RAGAssets\data\cmrc2018 --source-commit c0eb1b6ba219847457e6af3180da722bbeb656af
 
 # 4. 生成数据库与前端
 $db = [IO.Path]::GetFullPath((Join-Path (Get-Location).Path '../RAGAssets/runtime/storage/anythingllm.db'))
@@ -88,7 +90,7 @@ Copy-Item frontend\dist\* server\public\ -Recurse -Force
 python course\start.py
 ```
 
-打开 `http://127.0.0.1:3001`，建工作区后导入 `RAGAssets\data\cmrc2018\knowledge\smoke\` 下的文档即可问答。批量导入：`python course\import_cmrc.py --workspace <slug>`。
+打开 `http://127.0.0.1:3001`，建工作区后导入 `RAGAssets\data\cmrc2018\knowledge\smoke\` 下的文档即可问答。批量导入：`python course\p3\import_cmrc.py --workspace <slug>`。
 
 注意：`RAGAssets/`（数据、模型、数据库、密钥、日志）与代码仓分离，**不入库不分发密钥**；`.env` 真实文件由 `course/bootstrap.py` 生成在资产目录。
 
@@ -97,28 +99,27 @@ python course\start.py
 ```powershell
 python -m venv ..\RAGAssets\runtime\venv
 ..\RAGAssets\runtime\venv\Scripts\python.exe -m pip install -r course/requirements-eval.txt
-cd course
-..\..\RAGAssets\runtime\venv\Scripts\python.exe -X utf8 run_experiments.py
+..\RAGAssets\runtime\venv\Scripts\python.exe -X utf8 course\p1\run_experiments.py
 ```
 
 - 冻结 50 题冒烟集 × 11 配置消融（无RAG / 向量 / BM25 / 混合 / +重写 / +重排 / TopK 1·4·8 / 切块 200·400·800）。
 - 断点续跑：重复执行跳过已完成题目。
-- 评分：`course/evaluate.py`（归一化 EM、字符 F1、Hit@K）。**本项目自建口径，非 CMRC 官方评分器或榜单。**
+- 评分：`course/p5/evaluate.py`（归一化 EM、字符 F1、Hit@K）。**本项目自建口径，非 CMRC 官方评分器或榜单。**
 - 单测：`python -m unittest discover -s course/tests`（含数据管线、RAG 模块与演示服务单测）。
 
 ## 在线演示前端与实验看板（P6）
 
-仓库提供独立轻量只读演示站 [`course/demo/`](course/demo/)，直接调用 `course/rag` 混合检索管线与本地 `Qwen2.5-3B`（零额外 Web 框架依赖），集成**百科问答 + 原文引用高亮 + 有无 RAG 双栏对比 + 实验对比看板 + 逐题查看器**，内置只读保护与 IP 限流：
+仓库提供独立轻量只读演示站 [`course/p6/`](course/p6/)，直接调用 `course/p2` 混合检索管线与本地 `Qwen2.5-3B`（零额外 Web 框架依赖），集成**百科问答 + 原文引用高亮 + 有无 RAG 双栏对比 + 实验对比看板 + 逐题查看器**，内置只读保护与 IP 限流：
 
 ```powershell
 # 预览模式（零依赖，直接体验界面与基线看板）
-python course\demo\server.py --demo --port 7860
+python course\p6\server.py --demo --port 7860
 
 # 实时本地 RAG 模式（需先启动 python course\start.py --component model）
-..\RAGAssets\runtime\venv\Scripts\python.exe -X utf8 course\demo\server.py --port 7860 --trust-proxy
+..\RAGAssets\runtime\venv\Scripts\python.exe -X utf8 course\p6\server.py --port 7860 --trust-proxy
 ```
 
-打开 `http://127.0.0.1:7860` 即可使用。公网暴露（Cloudflare Tunnel / frp）、接入 P1 全量实验产物与保活检查见 [course/DEPLOY.md](course/DEPLOY.md)。
+打开 `http://127.0.0.1:7860` 即可使用。公网暴露（Cloudflare Tunnel / frp）、接入 P1 全量实验产物与保活检查见 [course/p6/DEPLOY.md](course/p6/DEPLOY.md)。
 
 主要发现（50 题冒烟集）：RAG 使字符 F1 从 7.7 → 62+；对 3B 小模型，Top1 上下文（EM 42%）优于 Top4（26%）；重排/重写收益小、延迟翻倍。检索命中率在此集无区分度（知识库含全部证据文档），需全量库验证。
 
@@ -141,7 +142,7 @@ $cmrcSource = Join-Path $assets 'sources\cmrc2018'
 New-Item -ItemType Directory -Force (Split-Path $cmrcSource) | Out-Null
 git clone https://github.com/ymcui/cmrc2018.git $cmrcSource
 git -C $cmrcSource checkout --detach $cmrcCommit
-& $evalPython -X utf8 course\prepare_cmrc.py --raw-dir $cmrcSource --output-dir "$assets\data\cmrc2018" --source-commit $cmrcCommit
+& $evalPython -X utf8 course\p3\prepare_cmrc.py --raw-dir $cmrcSource --output-dir "$assets\data\cmrc2018" --source-commit $cmrcCommit
 
 node course\download_models.mjs $assets
 $archive = Join-Path $assets 'llama-b11425-bin-win-vulkan-x64.zip'
@@ -167,16 +168,16 @@ curl.exe --fail --silent --show-error http://127.0.0.1:8080/health
 ```powershell
 $pilot = @('--assets-dir', $assets, '--run-name', 'p1-smoke10', '--knowledge', 'full', '--test-set', 'smoke', '--limit', '10')
 $groups = @('no_rag', 'hybrid_top1', 'hybrid_top4', 'hybrid_selected')
-& $evalPython -X utf8 course\run_experiments.py @pilot --batch-size 3 --configs @groups
-& $evalPython -X utf8 course\run_experiments.py @pilot --configs @groups
+& $evalPython -X utf8 course\p1\run_experiments.py @pilot --batch-size 3 --configs @groups
+& $evalPython -X utf8 course\p1\run_experiments.py @pilot --configs @groups
 ```
 
-上下文精选组沿用团队公开演示中的规则。从和固定 Top4 相同的混合检索候选里取前四段，保留 RRF 分数至少达到首段 72% 的段落。P3 使用另一条分差策略，校准题号和阈值记录在 course/p3/results/policy.json。[规则来源](https://github.com/s1mple-less/RAGMentor/blob/19392d08705787af5115330f54e5f41292b67388/course/demo/qa_engine.py#L135)
+上下文精选组沿用团队公开演示中的规则。从和固定 Top4 相同的混合检索候选里取前四段，保留 RRF 分数至少达到首段 72% 的段落。P2 的自适应选段使用分差策略，校准题号和阈值记录在 course/p1/strategy/results/policy.json。[规则来源](https://github.com/s1mple-less/RAGMentor/blob/19392d08705787af5115330f54e5f41292b67388/course/p6/qa_engine.py#L135)
 
 如需验证离线重评分，先关闭刚启动的模型服务，再用保存的回答和参考答案重算。
 
 ```powershell
-& $evalPython -X utf8 course\run_experiments.py @pilot --score-only --configs @groups
+& $evalPython -X utf8 course\p1\run_experiments.py @pilot --score-only --configs @groups
 ```
 
 ### 跑全量并复查结果
@@ -185,14 +186,14 @@ $groups = @('no_rag', 'hybrid_top1', 'hybrid_top4', 'hybrid_selected')
 
 ```powershell
 $full = @('--assets-dir', $assets, '--run-name', 'p1-full3219', '--knowledge', 'full', '--test-set', 'full')
-& $evalPython -X utf8 course\run_experiments.py @full --configs @groups
+& $evalPython -X utf8 course\p1\run_experiments.py @full --configs @groups
 ```
 
 若上一阶段关闭了模型，请先按前文重新启动并检查健康状态。首次运行需要给全库切块计算向量，续跑会复用同一运行目录中的向量文件。批次上限可用 `--batch-size` 指定。若发生超时，按日志中的方案和题号定位后重新执行同一命令。
 
 产物位于 `$assets\experiments\<运行名>`。各组的 `predictions.jsonl` 保存题号、原始回答、实际输入上下文及有序段落 ID，`scores.jsonl` 保存参考答案和逐题得分。按题号关联两个文件即可复查。`comparison.csv` 和 `summary.json` 汇总应评数、成功生成数、成功评分数、EM 正确数和字符 F1。EM 和 F1 按项目自建规则计算，应评数是分母。全量四组应有 12,876 条唯一的“题号 × 方案”记录。
 
-将 course/p1/results/holdout.json 中的 excluded_question_ids 按每行一个题号保存到文本文件，再执行 `& $evalPython -X utf8 course\run_experiments.py @full --configs @groups --score-only --exclude-ids <题号文件>`。结果写入 `comparison_holdout.csv` 和 `holdout.json`，全量对比表仍涵盖全部题目。
+将 course/p1/results/holdout.json 中的 excluded_question_ids 按每行一个题号保存到文本文件，再执行 `& $evalPython -X utf8 course\p1\run_experiments.py @full --configs @groups --score-only --exclude-ids <题号文件>`。结果写入 `comparison_holdout.csv` 和 `holdout.json`，全量对比表仍涵盖全部题目。
 
 ## 数据与模型（许可与来源）
 
