@@ -4,6 +4,10 @@
 
 > 上游平台文档见 [README.upstream.md](README.upstream.md)。本仓库的课程代码全部在 [`course/`](course/) 目录。
 
+## 小组共享资料
+
+[全组实验对比表（Excel，白底黑字）](course/shared/RAGMentor实验对比-白底黑字.xlsx)
+
 ## 课程验收入口
 
 在仓库根目录运行。默认资产目录为同级的 `../RAGAssets`。本机演示不会自动创建公网隧道。
