@@ -13,6 +13,7 @@ def rrf_fuse(rankings, top_k=4, k=60):
     for ranking in rankings:
         for rank, chunk in enumerate(ranking, 1):
             chunk_id = chunk["chunk_id"]
+            # [P2] 两路返回 [甲,乙] 和 [丙,乙]。乙两次排第二得 2/62，超过只在一路排第一的甲或丙（1/61）。
             scores[chunk_id] = scores.get(chunk_id, 0.0) + 1.0 / (k + rank)
             # A BM25 hit can precede the vector hit for the same chunk.
             if "vector_score" in chunk:
@@ -45,6 +46,8 @@ class VectorIndex:
         norm = np.linalg.norm(query)
         if norm:
             query = query / norm
+        # [P2] (N,384) @ (384,) 得到 N 个分数。余弦相似度是点积除以两边模长。
+        # E5 的非零向量已归一化，直接点积即可。这里逐行精确比较，行号用于取回原文。
         scores = self.matrix @ query
         order = np.argsort(-scores)
         results = []

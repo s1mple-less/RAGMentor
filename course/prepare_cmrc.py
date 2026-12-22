@@ -213,6 +213,8 @@ def _build_outputs(datasets, parameters, raw_files, fingerprint):
     dev, dev_counts, dev_removed = _load_documents(datasets["dev"], "dev")
     train, train_counts, train_removed = _load_documents(datasets["train"], "train")
     documents = dev + train
+    # [P3] 项目用 CMRC 的 dev 做评测。检索时允许看原文，但要防止同篇文章的问答提前进入微调集。
+    # 同标题或正文相同的文章可能有不同 ID，先把这些关系串成组，再按组隔离。
     _group_documents(documents)
     # Dev owns duplicate bodies; title/body connected components prevent alias leakage.
     sources = _canonicalize(documents)
@@ -248,6 +250,7 @@ def _build_outputs(datasets, parameters, raw_files, fingerprint):
                 seen_questions.add(key)
                 candidates.append((document, question))
     groups = sorted({document["group_id"] for document, _ in candidates})
+    # 例如一篇文章有 8 道题，抽中该组就把保留的题一起分到验证集。约 10% 指组数，题数比例可能不同。
     shuffled_groups = list(groups)
     random.Random(parameters["seed"]).shuffle(shuffled_groups)
     validation_count = (

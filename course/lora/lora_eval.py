@@ -36,12 +36,15 @@ def compare(rows, base, tuned):
     result = {}
     for name, predictions in (("base", base), ("lora", tuned)):
         for qid, row in gold.items():
+            # [P1] 题号相同还要核对证据内容和顺序。若两轮拿到的原文不同，分数变化就混入了检索差异。
             if predictions[qid]["context_sha256"] != row["context_sha256"]:
                 raise ValueError("Context mismatch for " + qid)
         details[name] = []
         result[name] = evaluate(gold, predictions, 4, details=details[name], retrieval_available=False)
     result["changes_pp"] = {k: result["lora"][k] - result["base"][k]
                             for k in ("exact_match_percent", "character_f1_percent")}
+    # [P1] 按同一 gold 顺序配对，微调后 EM 减微调前 EM。+1 是改对，-1 是改错，0 包括两次都错。
+    # 例如改对 6 题又改错 4 题，100 题的净增幅只有 2 个百分点，单看平均分会漏掉退步的题。
     changes = [b["exact_match"] - a["exact_match"] for a, b in zip(details["base"], details["lora"])]
     result.update(improved=changes.count(1), regressed=changes.count(-1), unchanged=changes.count(0))
     return result
@@ -123,6 +126,8 @@ def generate(rows, model_dir, adapter, output):
         prompts.append(tokenizer(prompt, return_tensors="pt", add_special_tokens=False))
     for name in ("base", "lora"):
         if name == "lora":
+            # [P4] 第一轮已经测完冻结基座。这里按适配器配置找到目标层并加载训练好的 A、B，复用同一基座。
+            # 适配器只提供增量，单独加载它没有完整模型的词表和主干权重。
             model = PeftModel.from_pretrained(model, str(adapter), local_files_only=True)
         model.eval()
         path = output / ("predictions_" + name + ".jsonl")

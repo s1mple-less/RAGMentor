@@ -78,6 +78,8 @@ def near_duplicates(train_questions, test_questions, threshold, shortlist=3):
                 shared[index] += 1
         for index, overlap in shared.most_common(shortlist):
             union = len(grams | test_grams[index])
+            # [P3] 题目改几个字可能躲过完全匹配。把相邻两字组成集合，交集有 8 对、并集有 10 对，得分就是 0.8。
+            # 达到阈值只表示需要复核。下方精确检查的五项也可能同时命中，不能相加当成泄漏题数。
             score = overlap / union if union else 0.0
             if score >= threshold:
                 found.append({

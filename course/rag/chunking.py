@@ -22,6 +22,8 @@ def chunk_text(text, chunk_size=400, overlap=80):
     for sentence in sentences:
         if length + len(sentence) > chunk_size and current:
             chunks.append("".join(current))
+            # [P3] 末两句分别长 60、35 字，重叠预算 80 时只能带走末句 35 字。逆序找句子，插到开头恢复语序。
+            # 这里没有再次检查带入句和新句的总长，所以 chunk_size 是目标长度。
             carry = []
             carry_length = 0
             for previous in reversed(current):
@@ -44,6 +46,8 @@ def chunk_text(text, chunk_size=400, overlap=80):
 
 
 def parse_knowledge_document(text):
+    # [P3] 文件头依次为标题、来源 ID、分隔空行。读完两项后跳过分隔行，只切正文。
+    # 来源 ID 标记整篇文章，后面加 #序号 才能定位到具体片段。
     lines = text.split("\n")
     title = None
     source_id = None
