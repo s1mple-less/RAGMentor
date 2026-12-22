@@ -12,7 +12,7 @@ from pathlib import Path
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from rag.chunking import chunk_document, parse_knowledge_document
+from p3.chunking import chunk_document, parse_knowledge_document
 
 
 # 按给定题号读取四组回答，从原始文档还原输入片段并核对上下文摘要，最后输出逐题对照。

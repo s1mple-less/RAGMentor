@@ -12,11 +12,10 @@ import sys
 COURSE = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(COURSE))
 
-from evaluate import character_f1, load_records, normalize
-import rag.pipeline as pipeline_module
-from rag.pipeline import (
-    GENERATION_PROMPT, NO_CONTEXT_ANSWER, PipelineConfig, RagPipeline, _generate,
-)
+from p5.evaluate import character_f1, load_records, normalize
+import p2.pipeline as pipeline_module
+from p2.pipeline import PipelineConfig, RagPipeline, _generate
+from p6.prompts import GENERATION_PROMPT, NO_CONTEXT_ANSWER
 
 # These three cases were reviewed after the scoring and refusal run.
 CASE_IDS = ("DEV_1618_QUERY_3", "DEV_1117_QUERY_3", "DEV_1036_QUERY_0")

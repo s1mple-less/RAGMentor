@@ -1,0 +1,53 @@
+### P4 阶段2：全量训练配置（9086条 / 1 epoch）
+### 用法：llamafactory-cli train course/p4/train_full.yaml
+### 前置：先运行 python course/p4/prepare_training.py
+
+### 关键：必须显式开启训练（新版不会自动推断）
+do_train: true
+
+### 模型：必须是 HF 原始权重，不能用 GGUF
+model_name_or_path: ../RAGAssets/models/Qwen2.5-3B-Instruct
+
+### 4bit QLoRA 量化
+# [P4] QLoRA 把冻结的基座分块缩放，NF4 用 4 位索引表示 16 个代表值中的一个。
+# 计算时按缩放系数还原近似权重。4 位描述基座存储，下面的 BF16 描述混合精度计算，二者可以同时使用。
+quantization_method: bnb
+quantization_bit: 4
+quantization_type: nf4
+double_quantization: true
+
+### 微调方式
+# [P4] 对选中的线性层，推理时 y = Wx + (alpha/r) B(Ax)。W 冻结，A 把输入压到 r 维，B 恢复输出维度。
+# 若输入 d、输出 m，新增参数量 r×d + m×r。例如 d=m=1024、r=16，新增 32,768 个参数。
+# 这是单层算例。全模型要逐个投影按真实尺寸求和，不能假设 q、k、v 和前馈层同宽。
+finetuning_type: lora
+lora_rank: 16
+lora_alpha: 32
+lora_dropout: 0.05
+lora_target: q_proj,k_proj,v_proj,o_proj,gate_proj,up_proj,down_proj
+
+### 数据与模板
+template: qwen
+dataset: ragmentor_sft
+dataset_dir: ../RAGAssets/data/lora
+cutoff_len: 512
+
+### 训练超参
+per_device_train_batch_size: 1
+gradient_accumulation_steps: 16
+learning_rate: 1.0e-4
+lr_scheduler_type: cosine
+warmup_ratio: 0.05
+num_train_epochs: 1
+optim: paged_adamw_8bit
+bf16: true
+gradient_checkpointing: true
+seed: 42
+
+### 日志与输出
+# [P4] 读 Loss 曲线时横轴看优化器更新步，纵轴看记录区间的训练损失。单卡完整累积时，5 次更新约处理 80 条。
+# 交叉熵衡量模型给正确后续词元分配的概率。曲线下降说明更贴合训练样本，泛化效果要看留出题的对照。
+logging_steps: 5
+save_steps: 100
+report_to: tensorboard
+output_dir: ../RAGAssets/runtime/saves/ragmentor-qlora-full

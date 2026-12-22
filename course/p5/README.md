@@ -20,7 +20,7 @@
 ```powershell
 git clone https://github.com/ymcui/cmrc2018.git ../RAGAssets/sources/cmrc2018
 git -C ../RAGAssets/sources/cmrc2018 checkout --detach c0eb1b6ba219847457e6af3180da722bbeb656af
-python course/prepare_cmrc.py --raw-dir ../RAGAssets/sources/cmrc2018 --output-dir ../RAGAssets/data/cmrc2018 --source-commit c0eb1b6ba219847457e6af3180da722bbeb656af
+python course/p3/prepare_cmrc.py --raw-dir ../RAGAssets/sources/cmrc2018 --output-dir ../RAGAssets/data/cmrc2018 --source-commit c0eb1b6ba219847457e6af3180da722bbeb656af
 node course/download_models.mjs
 python -m pip install "numpy<2" "onnxruntime==1.19.2" "transformers==4.48.3" "jieba==0.42.1" "nltk==3.7"
 python -m nltk.downloader punkt

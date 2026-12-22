@@ -1,0 +1,47 @@
+{
+  "folders": [
+    {
+      "name": "01  P3  数据与文档编码",
+      "path": "../p3"
+    },
+    {
+      "name": "02  P2  检索与选段",
+      "path": "../p2"
+    },
+    {
+      "name": "03  P4  QLoRA 微调",
+      "path": "../p4"
+    },
+    {
+      "name": "04  P5  评分与拒答",
+      "path": "../p5"
+    },
+    {
+      "name": "05  P1  评测与对比",
+      "path": "../p1"
+    },
+    {
+      "name": "06  P6  生成与演示",
+      "path": "../p6"
+    },
+    {
+      "name": "小组共享资料",
+      "path": "../shared"
+    },
+    {
+      "name": "实验报告",
+      "path": "../report"
+    }
+  ],
+  "settings": {
+    "workbench.colorTheme": "Default Light Modern",
+    "editor.fontSize": 19,
+    "editor.wordWrap": "on",
+    "editor.minimap.enabled": false,
+    "files.exclude": {
+      "**/__pycache__": true
+    },
+    "python.defaultInterpreterPath": "${workspaceFolder}/../../../RAGAssets/runtime/venv/Scripts/python.exe",
+    "terminal.integrated.cwd": "${workspaceFolder:01  P3  数据与文档编码}/../.."
+  }
+}

@@ -8,13 +8,13 @@ from types import SimpleNamespace
 COURSE = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(COURSE))
 
-from demo.experiments import ExperimentRepository
-from lora.lora_eval import compare, export_dashboard
-from run_experiments import run_config, CONFIGS
-from step3_gap_analysis import TOP1, TOP4, calibrate, choose, score, check_split, get_gap, validation_inputs
-from step5_full_3219_run import split_questions
-from ratio_analysis import count_kept
-from compare_test_ratios import metrics
+from p6.experiments import ExperimentRepository
+from p1.lora_comparison import compare, export_dashboard
+from p1.run_experiments import run_config, CONFIGS
+from p1.step3_gap_analysis import TOP1, TOP4, calibrate, choose, score, check_split, get_gap, validation_inputs
+from p1.step5_full_3219_run import split_questions
+from p1.ratio_analysis import count_kept
+from p1.compare_test_ratios import metrics
 
 
 # 用回答 answer 和片段数 n 构造一条模拟预测，隔离真实模型和磁盘数据。

@@ -10,7 +10,7 @@
 
 ## 3.3 语料规模与切分
 
-![语料与题集规模](../../analysis/figures/fig01_corpus_scale.svg)
+![语料与题集规模](../../p3/analysis/figures/fig01_corpus_scale.svg)
 
 | 指标 | 全库 | 抽样库 |
 |---|---:|---:|
@@ -35,7 +35,7 @@
 | 问题长度中位数 | 15 | 14 | 15 | 15 |
 | 答案长度中位数 | 12 | 11 | 7 | 5 |
 
-![测试集问题字符数分布](../../analysis/figures/fig04_question_length.svg)
+![测试集问题字符数分布](../../p3/analysis/figures/fig04_question_length.svg)
 
 公开测试题有一对题干相同、题号不同的记录，评测按题号统计。短答案居多，3,219 题中有 2,141 题的答案长度不超过 10 个字符。
 

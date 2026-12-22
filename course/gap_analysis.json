@@ -1,6 +1,0 @@
-{
-  "status": "withdrawn",
-  "reason": "The previous validation reused Top4 outputs and sent question IDs instead of text.",
-  "policy": "p3/results/policy.json",
-  "summary": "p3/results/summary.json"
-}

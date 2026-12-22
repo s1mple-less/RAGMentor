@@ -13,7 +13,7 @@ from unittest import mock
 
 
 sys.dont_write_bytecode = True
-MODULE_PATH = Path(__file__).resolve().parents[1] / "prepare_cmrc.py"
+MODULE_PATH = Path(__file__).resolve().parents[1] / "p3" / "prepare_cmrc.py"
 SPEC = importlib.util.spec_from_file_location("prepare_cmrc", str(MODULE_PATH))
 prepare_cmrc = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(prepare_cmrc)

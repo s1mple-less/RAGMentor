@@ -7,11 +7,11 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from rag.bm25 import BM25Index, tokenize
-from rag.chunking import chunk_document, chunk_text, parse_knowledge_document
-from rag.fusion import rrf_fuse
-from rag.pipeline import PipelineConfig, RagPipeline
-from rag.selector import compute_gap_delta, select_adaptive_candidates
+from p2.bm25 import BM25Index, tokenize
+from p3.chunking import chunk_document, chunk_text, parse_knowledge_document
+from p2.fusion import rrf_fuse
+from p2.pipeline import PipelineConfig, RagPipeline, embed_query
+from p2.selector import compute_gap_delta, select_adaptive_candidates
 
 
 class ChunkingTests(unittest.TestCase):
@@ -152,11 +152,18 @@ class AdaptiveSelectionTests(unittest.TestCase):
 
 
 class PipelineRetrievalScoreTests(unittest.TestCase):
+    def test_query_prefix_and_dimensions(self):
+        encoder = Mock()
+        encoder.embed.return_value = np.ones((1, 384))
+        vector = embed_query(encoder, "金华在哪里？")
+        encoder.embed.assert_called_once_with(["金华在哪里？"], prefix="query: ")
+        self.assertEqual(vector.shape, (384,))
+
     def _make_pipeline(self):
         bm25 = Mock()
         bm25.search.return_value = []
         embedder = Mock()
-        embedder.embed_query.return_value = np.array([[0.2, 0.3], [0.1, 0.1], [0.5, 0.5]], dtype=np.float32)
+        embedder.embed.return_value = np.array([[0.2, 0.3]], dtype=np.float32)
         vector = Mock()
         vector.search.return_value = [
             {"chunk": {"chunk_id": "a", "source_id": "a", "chunk": "a"}, "score": 0.9, "vector_score": 0.9},

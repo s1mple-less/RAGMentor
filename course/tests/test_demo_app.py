@@ -9,14 +9,14 @@ import urllib.request
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from demo.experiments import ExperimentRepository
-from demo.qa_engine import (
+from p6.experiments import ExperimentRepository
+from p6.qa_engine import (
     PreviewQaEngine,
     extract_highlight_terms,
     select_adaptive_chunks,
 )
-from demo.rate_limit import ConcurrencyGuard, SlidingWindowRateLimiter
-from demo.server import create_server
+from p6.rate_limit import ConcurrencyGuard, SlidingWindowRateLimiter
+from p6.server import create_server
 
 
 class RateLimitTests(unittest.TestCase):

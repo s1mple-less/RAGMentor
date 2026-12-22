@@ -19,7 +19,7 @@ jobs:
         run: python -m unittest discover -s course/tests -v
       - name: Verify demo server syntax and static assets
         run: |
-          python -m py_compile course/demo/server.py course/demo/qa_engine.py course/demo/experiments.py course/demo/rate_limit.py
-          test -f course/demo/static/index.html
-          test -f course/demo/static/styles.css
-          test -f course/demo/static/app.js
+          python -m py_compile course/p6/server.py course/p6/qa_engine.py course/p6/experiments.py course/p6/rate_limit.py
+          test -f course/p6/static/index.html
+          test -f course/p6/static/styles.css
+          test -f course/p6/static/app.js

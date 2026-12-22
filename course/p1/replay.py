@@ -3,8 +3,8 @@ import hashlib
 import json
 from pathlib import Path
 
-from evaluate import load_records
-from rag.chunking import chunk_document, parse_knowledge_document
+from p5.evaluate import load_records
+from p3.chunking import chunk_document, parse_knowledge_document
 
 COURSE = Path(__file__).resolve().parents[1]
 ASSETS = COURSE.parent.parent / "RAGAssets"
