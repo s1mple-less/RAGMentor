@@ -14,6 +14,7 @@ import re
 import sys
 import time
 import urllib.error
+from urllib.parse import urlparse
 import urllib.request
 
 COURSE_DIR = Path(__file__).resolve().parents[1]
@@ -164,11 +165,22 @@ def _format_citation(index, chunk, score, question, answer):
     }
 
 
+def _is_loopback_url(url):
+    host = (urlparse(url).hostname or "").lower()
+    return host in ("127.0.0.1", "localhost", "::1")
+
+
+def _build_opener(url):
+    if _is_loopback_url(url):
+        return urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    return urllib.request.build_opener()
+
+
 class LiveRagEngine:
-    """通过课程检索流程和本地 llama-server 实时回答问题。"""
+    """通过课程检索流程和 OpenAI 兼容生成服务（本地 llama-server 或云端 API）实时回答问题。"""
 
     # knowledge_dir 为知识库，embedder_dir 为 E5 模型，reranker_dir 为可选重排模型，index_dir 保存文档向量缓存。
-    # llm_url 和 model 指向本地模型接口及模型名。max_tokens 控制最长输出，temperature 控制采样随机性。
+    # llm_url 和 model 指向模型接口及模型名；llm_api_key 仅通过环境变量传入用于云端 API 鉴权。
     def __init__(
         self,
         knowledge_dir,
@@ -176,6 +188,8 @@ class LiveRagEngine:
         reranker_dir=None,
         llm_url="http://127.0.0.1:8080/v1/chat/completions",
         model="qwen2.5-3b",
+        llm_api_key=None,
+        disable_thinking=None,
         max_tokens=96,
         temperature=0.1,
         index_dir=None,
@@ -183,6 +197,12 @@ class LiveRagEngine:
         from p2.pipeline import PipelineConfig, RagPipeline
 
         self.llm_url = llm_url
+        self.llm_api_key = (llm_api_key or "").strip() or None
+        if disable_thinking is None:
+            self.disable_thinking = "dashscope.aliyuncs.com" in (urlparse(llm_url).hostname or "").lower()
+        else:
+            self.disable_thinking = bool(disable_thinking)
+        self._llm_health_cache = (0.0, False)
         # 只读取在 1,023 道验证题上锁定的阈值。演示时选择 hybrid_adaptive 才会应用它。
         policy = COURSE_DIR / "p1/strategy/results/policy.json"
         self.delta = json.loads(policy.read_text("utf-8"))["chosen_gap_delta"]
@@ -201,25 +221,45 @@ class LiveRagEngine:
         self._doc_count = len({c["source_id"] for c in self.pipeline.chunks})
         self._chunk_count = len(self.pipeline.chunks)
 
+    def _llm_headers(self, include_content_type=True):
+        headers = {}
+        if include_content_type:
+            headers["Content-Type"] = "application/json"
+        if self.llm_api_key:
+            headers["Authorization"] = f"Bearer {self.llm_api_key}"
+        return headers
+
     # 探测生成服务是否可访问，供状态页面提示模型是否就绪。
     def _check_llm_reachable(self):
+        is_local = _is_loopback_url(self.llm_url)
+        now = time.monotonic()
+        if not is_local and (now - self._llm_health_cache[0]) < 30.0:
+            return self._llm_health_cache[1]
+
         base = self.llm_url.split("/v1/")[0].rstrip("/")
-        for probe in (base + "/health", base + "/v1/models"):
+        probes = (base + "/v1/models", base + "/health") if self.llm_api_key else (base + "/health", base + "/v1/models")
+        timeout = 1.5 if is_local else 3.0
+        opener = _build_opener(self.llm_url)
+        headers = self._llm_headers(include_content_type=False)
+        ok = False
+        for probe in probes:
             try:
-                req = urllib.request.Request(probe, method="GET")
-                opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-                with opener.open(req, timeout=1.5) as resp:
+                req = urllib.request.Request(probe, headers=headers, method="GET")
+                with opener.open(req, timeout=timeout) as resp:
                     if resp.status < 500:
-                        return True
+                        ok = True
+                        break
             except Exception:
                 continue
-        return False
+        self._llm_health_cache = (now, ok)
+        return ok
 
     # 向前端返回实时引擎状态、模型信息及知识库规模。
     def status(self):
+        mode_label = "实时本地 RAG 推理" if _is_loopback_url(self.llm_url) else "实时云端 RAG 推理"
         return {
             "mode": "live",
-            "mode_label": "实时本地 RAG 推理",
+            "mode_label": mode_label,
             "model": self.model,
             "llm_url": self.llm_url,
             "llm_reachable": self._check_llm_reachable(),
@@ -270,43 +310,45 @@ class LiveRagEngine:
             question=question,
         )
 
-    # 向本地生成接口发送完整提示词 prompt，timeout 为请求超时秒数。等待完整回答后返回。
-    def _call_llm(self, prompt, timeout=120):
+    def _build_llm_payload(self, prompt, stream=False):
         payload = {
             "model": self.model,
             "messages": [{"role": "user", "content": prompt}],
             "max_tokens": self.max_tokens,
             "temperature": self.temperature,
         }
+        if stream:
+            payload["stream"] = True
+        if self.disable_thinking:
+            payload["enable_thinking"] = False
+        return payload
+
+    # 向生成接口发送完整提示词 prompt，timeout 为请求超时秒数。等待完整回答后返回。
+    def _call_llm(self, prompt, timeout=120):
+        payload = self._build_llm_payload(prompt, stream=False)
         req = urllib.request.Request(
             self.llm_url,
             data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
-            headers={"Content-Type": "application/json"},
+            headers=self._llm_headers(),
         )
-        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        opener = _build_opener(self.llm_url)
         with opener.open(req, timeout=timeout) as resp:
             data = json.loads(resp.read().decode("utf-8"))
         return data["choices"][0]["message"]["content"].strip()
 
     # 按流式协议发送 prompt，timeout 限制网络等待时间。逐个产出模型新增的文本片段。
-    # [P6] Transformer 在本地模型服务中执行。这里发请求并读取结果，下面的循环只处理传输。
+    # [P6] Transformer 在模型服务中执行。这里发请求并读取结果，下面的循环只处理传输。
     # 单头注意力可写成 softmax(QKᵀ/√d + M)V。Q 与 K 比较相关性，d 是键的维度，缩放避免分数过大。
     # 因果掩码 M 屏蔽未来位置，权重对可见位置的 V 加权求和。这里比较的是词元，检索时比较的是文档片段。
     # 模型用已有前缀预测下一词元，再把它接回前缀继续预测，直到遇到停止条件或达到生成上限。
     def _stream_llm(self, prompt, timeout=120):
-        payload = {
-            "model": self.model,
-            "messages": [{"role": "user", "content": prompt}],
-            "max_tokens": self.max_tokens,
-            "temperature": self.temperature,
-            "stream": True,
-        }
+        payload = self._build_llm_payload(prompt, stream=True)
         req = urllib.request.Request(
             self.llm_url,
             data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
-            headers={"Content-Type": "application/json"},
+            headers=self._llm_headers(),
         )
-        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        opener = _build_opener(self.llm_url)
         with opener.open(req, timeout=timeout) as resp:
             for raw_line in resp:
                 line = raw_line.decode("utf-8", errors="replace").strip()
@@ -636,6 +678,8 @@ def build_qa_engine(
     reranker_dir=None,
     llm_url="http://127.0.0.1:8080/v1/chat/completions",
     model="qwen2.5-3b",
+    llm_api_key=None,
+    disable_thinking=None,
     force_demo=False,
 ):
     """检测本地 RAGAssets 以启动实时引擎，资源不足时可回退到预览引擎。"""
@@ -673,6 +717,8 @@ def build_qa_engine(
                 reranker_dir=r_dir if r_dir.is_dir() else None,
                 llm_url=llm_url,
                 model=model,
+                llm_api_key=llm_api_key,
+                disable_thinking=disable_thinking,
             )
         except Exception as exc:
             print(f"[RAGMentor Demo] Live RAG unavailable ({exc}); falling back to preview mode.")

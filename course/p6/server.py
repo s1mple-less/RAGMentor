@@ -6,6 +6,7 @@ from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import mimetypes
+import os
 from pathlib import Path
 import sys
 import urllib.error
@@ -321,10 +322,15 @@ class DemoRequestHandler(BaseHTTPRequestHandler):
             if path == "/api/ask/stream":
                 self._handle_sse_ask(question, strategy)
                 return
+        except urllib.error.HTTPError as exc:
+            self._send_json(
+                HTTPStatus.SERVICE_UNAVAILABLE,
+                {"error": f"上游模型服务返回 HTTP {exc.code}：{exc.reason}"},
+            )
         except urllib.error.URLError as exc:
             self._send_json(
                 HTTPStatus.SERVICE_UNAVAILABLE,
-                {"error": f"本地模型服务（llama-server）暂不可达：{exc.reason}"},
+                {"error": f"模型服务暂不可达：{exc.reason}"},
             )
         except Exception as exc:
             self._send_json(
@@ -356,8 +362,13 @@ class DemoRequestHandler(BaseHTTPRequestHandler):
                 ).encode("utf-8")
                 self.wfile.write(frame)
                 self.wfile.flush()
+        except urllib.error.HTTPError as exc:
+            err = {"error": f"上游模型服务返回 HTTP {exc.code}：{exc.reason}"}
+            frame = f"event: error\ndata: {json.dumps(err, ensure_ascii=False)}\n\n".encode("utf-8")
+            self.wfile.write(frame)
+            self.wfile.flush()
         except urllib.error.URLError as exc:
-            err = {"error": f"本地模型服务不可达：{exc.reason}"}
+            err = {"error": f"模型服务不可达：{exc.reason}"}
             frame = f"event: error\ndata: {json.dumps(err, ensure_ascii=False)}\n\n".encode("utf-8")
             self.wfile.write(frame)
             self.wfile.flush()
@@ -380,6 +391,8 @@ def create_server(
     gold_file=None,
     llm_url="http://127.0.0.1:8080/v1/chat/completions",
     model="qwen2.5-3b",
+    llm_api_key=None,
+    disable_thinking=None,
     force_demo=False,
     rate_limit=20,
     rate_window=60.0,
@@ -412,6 +425,8 @@ def create_server(
         reranker_dir=reranker_dir,
         llm_url=llm_url,
         model=model,
+        llm_api_key=llm_api_key,
+        disable_thinking=disable_thinking,
         force_demo=force_demo,
     )
     repo = ExperimentRepository(
@@ -450,10 +465,19 @@ def main():
     parser.add_argument("--gold-file", type=Path, help="Override gold JSONL file for case viewer")
     parser.add_argument(
         "--llm-url",
-        default="http://127.0.0.1:8080/v1/chat/completions",
-        help="OpenAI-compatible local llama-server endpoint",
+        default=os.environ.get("RAGMENTOR_LLM_URL", "http://127.0.0.1:8080/v1/chat/completions"),
+        help="OpenAI-compatible LLM endpoint (or set RAGMENTOR_LLM_URL)",
     )
-    parser.add_argument("--model", default="qwen2.5-3b", help="LLM alias name")
+    parser.add_argument(
+        "--model",
+        default=os.environ.get("RAGMENTOR_LLM_MODEL", "qwen2.5-3b"),
+        help="LLM model name (or set RAGMENTOR_LLM_MODEL)",
+    )
+    parser.add_argument(
+        "--llm-api-key-env",
+        default="RAGMENTOR_LLM_API_KEY",
+        help="Environment variable name storing optional Bearer API key",
+    )
     parser.add_argument("--demo", action="store_true", help="Force offline preview mode")
     parser.add_argument("--rate-limit", type=int, default=20, help="Max QA requests per IP per window")
     parser.add_argument("--rate-window", type=float, default=60.0, help="Rate limit window in seconds")
@@ -464,6 +488,20 @@ def main():
         help="Trust CF-Connecting-IP / X-Forwarded-For behind Cloudflare Tunnel or Nginx",
     )
     args = parser.parse_args()
+
+    llm_api_key = (
+        os.environ.get(args.llm_api_key_env)
+        or os.environ.get("DASHSCOPE_API_KEY")
+        or os.environ.get("OPENAI_API_KEY")
+        or None
+    )
+
+    disable_thinking_env = os.environ.get("RAGMENTOR_DISABLE_THINKING")
+    disable_thinking = (
+        disable_thinking_env.strip().lower() in ("1", "true", "yes", "on")
+        if disable_thinking_env is not None and disable_thinking_env.strip() != ""
+        else None
+    )
 
     httpd = create_server(
         host=args.host,
@@ -476,6 +514,8 @@ def main():
         gold_file=args.gold_file,
         llm_url=args.llm_url,
         model=args.model,
+        llm_api_key=llm_api_key,
+        disable_thinking=disable_thinking,
         force_demo=args.demo,
         rate_limit=args.rate_limit,
         rate_window=args.rate_window,
@@ -484,8 +524,8 @@ def main():
     )
     status = httpd.app_state.qa_engine.status()
     print(f"RAGMentor Demo Server listening on http://{args.host}:{args.port}")
-    print(f"Mode: {status['mode_label']} | Docs: {status['document_count']} | Read-Only: True")
-    print(f"Rate limit: {args.rate_limit} req / {int(args.rate_window)}s per IP")
+    print(f"Mode: {status['mode_label']} | Model: {status['model']} | Docs: {status['document_count']} | Read-Only: True")
+    print(f"API Key: {'configured' if llm_api_key else 'none'} | Rate limit: {args.rate_limit} req / {int(args.rate_window)}s per IP")
     try:
         httpd.serve_forever()
     except KeyboardInterrupt:
