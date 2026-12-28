@@ -361,8 +361,9 @@ class LiveRagEngine:
                     event = json.loads(body)
                 except json.JSONDecodeError:
                     continue
-                # 流式响应只包含本次新增内容。角色声明等事件可能没有正文，跳过空增量以免网页显示无效字符。
-                delta = event.get("choices", [{}])[0].get("delta", {})
+                # 流式响应只包含本次新增内容。部分云端 API 末尾会发 choices=[] 的用量统计事件，需判空跳过。
+                choices = event.get("choices") or []
+                delta = (choices[0].get("delta") or {}) if choices else {}
                 token = delta.get("content")
                 if token:
                     yield token
