@@ -1,5 +1,13 @@
 # RAGMentor 演示站与实验看板部署说明（P6）
 
+## 实时问答的可选补充检索
+
+在仓库根目录运行 `python course/p6/local.py --live --deepseek`，可以在终端隐藏输入本次启动使用的密钥。Windows 用户也可以先运行 `python course/p6/local_key.py`，用当前用户的 DPAPI 加密保存密钥。普通 `--live` 启动会先读取环境变量 `DEEPSEEK_API_KEY`，再尝试读取 `%LOCALAPPDATA%\RAGMentor\deepseek.dpapi`。要禁用外部调用，请取消该环境变量、移走已保存的密钥文件并重启。
+
+配置密钥后，本机单题 RAG 在本地拒答、回答为空或没有引用时会尝试补充检索。仍缺资料时会把问题和固定提示词发给 DeepSeek，可能产生费用。请勿输入敏感信息。预览、无 RAG 基线、双栏对比和批量评测不调用此流程。
+
+生成条目和向量保存在仓库同级的 `RAGAssets/runtime/generated-passages.sqlite3`，与 CMRC 分开。条目可能含有问题中的信息，即使停用外部调用也能在本机复用。需要清空时可停服并移走该文件。生成资料可能有误，页面上的 RRF 分数只反映检索排名，不能用来证明事实。首次扩充需先等待生成条目，再由本地 Qwen 流式作答。
+
 ## 本机交付方式
 
 Windows 可双击 `course/p6/start-local.cmd` 启动。看到地址后打开 http://127.0.0.1:7860 。结束时双击 `course/p6/stop-local.cmd`。两个脚本只操作本机项目服务。

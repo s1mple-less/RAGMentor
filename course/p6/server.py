@@ -16,6 +16,7 @@ COURSE_DIR = DEMO_DIR.parent
 if str(COURSE_DIR) not in sys.path:
     sys.path.insert(0, str(COURSE_DIR))
 
+from p6 import supplement
 from p6.experiments import ExperimentRepository  # noqa: E402
 from p6.qa_engine import STRATEGY_MAP, build_qa_engine  # noqa: E402
 from p6.rate_limit import ConcurrencyGuard, SlidingWindowRateLimiter  # noqa: E402
@@ -308,6 +309,8 @@ class DemoRequestHandler(BaseHTTPRequestHandler):
         try:
             if path == "/api/ask":
                 result = self.app.qa_engine.ask(question, strategy=strategy)
+                if self.client_address[0] in ("127.0.0.1", "::1"):
+                    result = supplement.resolve(question, result, self.app.qa_engine)
                 result["rate_limit"] = rate_meta
                 self._send_json(HTTPStatus.OK, result)
                 return
@@ -346,9 +349,10 @@ class DemoRequestHandler(BaseHTTPRequestHandler):
         self.close_connection = True
 
         try:
-            for event_name, event_data in self.app.qa_engine.ask_stream(
-                question, strategy=strategy
-            ):
+            events = self.app.qa_engine.ask_stream(question, strategy=strategy)
+            if self.client_address[0] in ("127.0.0.1", "::1"):
+                events = supplement.route_stream(question, iter(events), self.app.qa_engine)
+            for event_name, event_data in events:
                 # [P6] SSE 用空行结束一个事件。每帧写完立即刷新，让浏览器能在整段答案完成前显示增量。
                 frame = (
                     f"event: {event_name}\n"

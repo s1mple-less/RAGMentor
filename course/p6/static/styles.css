@@ -536,6 +536,7 @@ code {
   padding: 12px 14px;
   background: var(--surface-subtle);
   transition: box-shadow 0.2s, border-color 0.2s;
+  overflow-wrap: anywhere;
 }
 
 .citation-item.flash {

@@ -205,7 +205,8 @@
                 <span>${escapeHtml(c.title)}</span>
               </div>
               <div class="header-meta">
-                <code>${escapeHtml(c.source_id)}</code>
+                ${idPrefix === "background" ? '<span class="meta-text">DeepSeek 生成 · 非原文</span>' : ""}
+                ${Number.isSafeInteger(c.wiki_id) ? `<a href="https://zh.wikipedia.org/?curid=${c.wiki_id}" target="_blank" rel="noopener noreferrer">中文维基百科 · 查看原文 ↗</a>` : c.source_id ? `<code>${escapeHtml(c.source_id)}</code>` : ""}
                 ${scoreTag}
               </div>
             </div>
@@ -216,6 +217,56 @@
       .join("");
   }
 
+  function answerMeta(data) {
+    const mode = data.mode === "cloud" ? "DeepSeek 云端推理" : data.mode === "live" ? "本地实时推理" : "演示预览";
+    const origin = data.generated_source ? " · 生成资料" : "";
+    return `模式：${mode} · 命中片段：${(data.citations || []).length} 段${origin}`;
+  }
+
+  function clearEvidence() {
+    $("evidence-title").closest(".citations-card").classList.add("hidden");
+    $("citations-list").replaceChildren();
+    $("answer-cite-bar").replaceChildren();
+    $("answer-cite-bar").classList.add("hidden");
+    $("answer-meta-footer").textContent = "";
+  }
+
+  function renderEvidence(data) {
+    const list = $("citations-list");
+    const cloud = data.mode === "cloud";
+    const hasBackground = cloud && Boolean(data.background?.text);
+    $("evidence-title").closest(".citations-card").classList.toggle("hidden",
+      cloud && !hasBackground && !data.related?.length);
+    const strategy = state.strategies.find(item => item.id === data.strategy);
+    $("answer-strategy-badge").textContent = cloud
+      ? (strategy?.label || data.strategy)
+      : (data.strategy_label || data.strategy);
+    $("evidence-title").nextElementSibling.classList.toggle("hidden", cloud && !hasBackground && !data.related?.length);
+    if (hasBackground) {
+      renderCiteBar($("answer-cite-bar"), [{index: 1, title: data.background.title}], "background");
+    } else {
+      renderCiteBar($("answer-cite-bar"), data.citations, "single");
+    }
+    if (!cloud) {
+      renderCitations(list, data.citations, "single");
+      return;
+    }
+    list.replaceChildren();
+    if (hasBackground) {
+      const { title, text, highlights } = data.background;
+      renderCitations(list, [{ index: 1, title, text, highlights }], "background");
+    }
+    if (data.related?.length) {
+      const note = document.createElement("p");
+      note.className = "answer-footer";
+      note.textContent = "百科缓存 · 供回答后核对";
+      list.append(note);
+      const related = document.createElement("div");
+      renderCitations(related, data.related, "related");
+      list.append(related);
+    }
+  }
+
   function renderCiteBar(barEl, citations, idPrefix) {
     if (!Array.isArray(citations) || citations.length === 0) {
       barEl.classList.add("hidden");
@@ -223,7 +274,7 @@
     }
     barEl.classList.remove("hidden");
     barEl.innerHTML =
-      `<span>引用出处：</span>` +
+      (idPrefix === "background" ? "<span>补充说明：</span>" : "<span>引用出处：</span>") +
       citations
         .map(
           (c) =>
@@ -259,11 +310,9 @@
     const bodyEl = $("answer-body");
     bodyEl.textContent = "";
     bodyEl.classList.add("streaming-cursor");
-    $("answer-strategy-badge").textContent = strategy;
+    $("answer-strategy-badge").textContent = state.strategies.find(s => s.id === strategy)?.label || strategy;
     $("answer-latency").textContent = "检索与生成中...";
-    $("answer-cite-bar").classList.add("hidden");
-    $("answer-meta-footer").textContent = "";
-    $("citations-list").innerHTML = `<div class="empty-state">正在检索相关中文百科片段...</div>`;
+    clearEvidence();
 
     const res = await fetch("/api/ask/stream", {
       method: "POST",
@@ -279,7 +328,8 @@
     const decoder = new TextDecoder("utf-8");
     let buffer = "";
 
-    const handleFrame = (rawFrame) => {
+    let nextPaint = 0;
+    const handleFrame = async (rawFrame) => {
       let eventName = "message";
       const dataLines = [];
       for (const line of rawFrame.split(/\r?\n/)) {
@@ -288,19 +338,22 @@
       }
       if (!dataLines.length) return;
       const payload = JSON.parse(dataLines.join("\n"));
-      if (eventName === "citations") {
-        $("answer-strategy-badge").textContent = payload.strategy_label || payload.strategy;
-        renderCitations($("citations-list"), payload.citations, "single");
-        renderCiteBar($("answer-cite-bar"), payload.citations, "single");
-      } else if (eventName === "token") {
-        bodyEl.textContent += payload.text || "";
+      if (eventName === "token") {
+        // 合并到同一网络包的短答案也分帧绘制，长答案按小组显示。
+        const chars = Array.from(payload.text || "");
+        const step = Math.max(1, Math.ceil(chars.length / 18), Math.floor(bodyEl.textContent.length / 24));
+        for (let i = 0; i < chars.length; i += step) {
+          const wait = nextPaint - performance.now();
+          if (wait > 0) await new Promise(resolve => setTimeout(resolve, wait));
+          bodyEl.textContent += chars.slice(i, i + step).join("");
+          nextPaint = performance.now() + (bodyEl.textContent.length < 12 ? 48 : 18);
+        }
       } else if (eventName === "done") {
         bodyEl.classList.remove("streaming-cursor");
         bodyEl.textContent = payload.answer || bodyEl.textContent;
         $("answer-latency").textContent = `耗时 ${payload.latency_seconds}s`;
-        renderCitations($("citations-list"), payload.citations, "single");
-        renderCiteBar($("answer-cite-bar"), payload.citations, "single");
-        $("answer-meta-footer").textContent = `模式：${payload.mode === "live" ? "本地实时推理" : "演示预览"} · 命中片段：${(payload.citations || []).length} 段`;
+        renderEvidence(payload);
+        $("answer-meta-footer").textContent = answerMeta(payload);
       } else if (eventName === "error") {
         throw new Error(payload.error || "流式生成出错");
       }
@@ -314,10 +367,10 @@
       const parts = buffer.split("\n\n");
       buffer = parts.pop() || "";
       for (const frame of parts) {
-        if (frame.trim()) handleFrame(frame);
+        if (frame.trim()) await handleFrame(frame);
       }
     }
-    if (buffer.trim()) handleFrame(buffer);
+    if (buffer.trim()) await handleFrame(buffer);
     bodyEl.classList.remove("streaming-cursor");
   }
 
@@ -325,6 +378,8 @@
     $("compare-result").classList.add("hidden");
     $("single-result").classList.remove("hidden");
     $("answer-body").textContent = "思考与检索中...";
+    $("answer-strategy-badge").textContent = "检索中";
+    clearEvidence();
     $("answer-latency").textContent = "";
 
     const res = await fetch("/api/ask", {
@@ -335,12 +390,10 @@
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || `请求失败 (${res.status})`);
 
-    $("answer-strategy-badge").textContent = data.strategy_label || data.strategy;
     $("answer-latency").textContent = `耗时 ${data.latency_seconds}s`;
     $("answer-body").textContent = data.answer;
-    renderCitations($("citations-list"), data.citations, "single");
-    renderCiteBar($("answer-cite-bar"), data.citations, "single");
-    $("answer-meta-footer").textContent = `模式：${data.mode === "live" ? "本地实时推理" : "演示预览"} · 命中片段：${(data.citations || []).length} 段`;
+    renderEvidence(data);
+    $("answer-meta-footer").textContent = answerMeta(data);
   }
 
   async function runCompare(question, strategy) {
