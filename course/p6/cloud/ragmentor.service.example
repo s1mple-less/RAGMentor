@@ -1,0 +1,23 @@
+[Unit]
+Description=RAGMentor P6 Public QA & Experiment Dashboard
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/ragmentor/RAGMentor
+EnvironmentFile=/opt/ragmentor/.env
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/opt/ragmentor/venv/bin/python -X utf8 course/p6/server.py \
+  --host 127.0.0.1 \
+  --port 7860 \
+  --assets-dir /opt/ragmentor/RAGAssets \
+  --rate-limit 15 \
+  --rate-window 60 \
+  --max-concurrent 3 \
+  --trust-proxy
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

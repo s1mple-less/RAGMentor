@@ -1,0 +1,5 @@
+# Minimal Python dependencies for RAGMentor P6 cloud deployment (CPU retrieval + external Qwen API)
+numpy>=1.24,<3
+jieba>=0.42.1
+onnxruntime>=1.17
+tokenizers>=0.19
